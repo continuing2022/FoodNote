@@ -98,14 +98,13 @@
   background: var(--surface);
   color: var(--ink-soft);
   font-size: 21rpx;
-  font-weight: 500;
+  font-weight: 600;
 }
 
 .swatch-pill.active {
   border-color: rgba(232, 93, 86, .45);
   background: var(--brand-soft);
   color: var(--brand-deep);
-  font-weight: 600;
 }
 
 .swatch-dot {

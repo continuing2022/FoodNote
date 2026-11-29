@@ -406,13 +406,12 @@
   border-radius: 999rpx;
   color: var(--muted);
   font-size: 22rpx;
-  font-weight: 500;
+  font-weight: 600;
 }
 
 .view-btn.active {
   background: var(--surface);
   color: var(--ink);
-  font-weight: 600;
   box-shadow: 0 2rpx 8rpx rgba(58, 42, 28, .08);
 }
 

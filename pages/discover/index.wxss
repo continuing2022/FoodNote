@@ -464,14 +464,13 @@
   background: var(--surface);
   color: var(--muted);
   font-size: 24rpx;
-  font-weight: 500;
+  font-weight: 600;
 }
 
 .g-tab.active {
   border-color: rgba(232, 93, 86, .42);
   background: var(--brand);
   color: #ffffff;
-  font-weight: 600;
 }
 
 .wall-grid {

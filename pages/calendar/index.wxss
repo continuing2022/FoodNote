@@ -335,14 +335,13 @@
   background: var(--surface);
   color: var(--muted);
   font-size: 23rpx;
-  font-weight: 500;
+  font-weight: 600;
 }
 
 .filter-chip.active {
   border-color: rgba(232, 93, 86, .4);
   background: var(--brand-soft);
   color: var(--brand-deep);
-  font-weight: 600;
 }
 
 /* Day Stream Cards */
