@@ -1,22 +1,58 @@
 <app-nav status-bar-height="{{statusBarHeight}}" navigation-bar-height="{{navigationBarHeight}}" right-safe-width="{{navigationRightInset}}"></app-nav>
 <view class="page {{showEmptyState ? 'is-empty' : ''}}" style="--navigation-total: {{navigationTotalHeight}}px;">
   <view class="calendar-header">
-    <view class="header-copy"><view class="title">日历</view><view class="subtitle">每一餐，都是生活的一小段回忆</view></view>
-    <picker mode="date" value="{{selectedDateKey}}" end="{{todayKey}}" bindchange="chooseDate">
-      <view class="calendar-button tap-target" hover-class="tap-soft" aria-role="button" aria-label="选择具体日期"><image class="ui-icon" src="/assets/icons/calendar.svg" mode="aspectFit" aria-hidden="true" /></view>
-    </picker>
+    <view class="header-copy">
+      <view class="title">日历</view>
+      <view class="subtitle">每一餐，都是生活的一小段回忆{{monthRecordedDays ? ' · 本月记录 ' + monthRecordedDays + ' 天' : ''}}</view>
+    </view>
+    <view class="header-tools">
+      <view class="grid-toggle tap-target" hover-class="tap-soft" bindtap="toggleMonthGrid" aria-role="button" aria-label="{{showMonthGrid ? '收起月历概览' : '展开月历概览'}}">
+        <text>{{showMonthGrid ? '收起月历' : '展开月历'}}</text>
+      </view>
+      <picker mode="date" value="{{selectedDateKey}}" end="{{todayKey}}" bindchange="chooseDate">
+        <view class="calendar-button tap-target" hover-class="tap-soft" aria-role="button" aria-label="快速跳转日期"><image class="ui-icon" src="/assets/icons/calendar.svg" mode="aspectFit" aria-hidden="true" /></view>
+      </picker>
+    </view>
   </view>
+
   <view class="month-nav">
     <view class="month-control tap-target" hover-class="tap-soft" bindtap="showPreviousMonth" aria-role="button" aria-label="上一个月"><image class="ui-icon" src="/assets/icons/chevron-left.svg" mode="aspectFit" aria-hidden="true" /></view>
     <picker class="month-picker" mode="date" fields="month" value="{{selectedMonthKey}}-01" end="{{todayKey}}" bindchange="chooseMonth"><view class="month-label tap-target" hover-class="tap-soft">{{monthLabel}}</view></picker>
     <view class="month-control {{canGoNextMonth ? '' : 'disabled'}} tap-target" hover-class="{{canGoNextMonth ? 'tap-soft' : ''}}" bindtap="showNextMonth" aria-role="button" aria-disabled="{{!canGoNextMonth}}" aria-label="下一个月"><image class="ui-icon" src="/assets/icons/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></view>
   </view>
+
+  <view wx:if="{{showMonthGrid}}" class="month-grid-card">
+    <view class="weekday-row" aria-hidden="true">
+      <view wx:for="{{weekdayHeaders}}" wx:key="*this" class="weekday-cell">{{item}}</view>
+    </view>
+    <view class="days-matrix">
+      <block wx:for="{{monthCells}}" wx:key="key">
+        <view wx:if="{{item.empty}}" class="day-cell is-blank"></view>
+        <view
+          wx:else
+          class="day-cell {{item.hasRecords ? 'has-dot' : ''}} {{item.isToday ? 'is-today' : ''}} {{item.isSelected ? 'is-selected' : ''}} {{item.isFuture ? 'is-future' : 'tap-target'}}"
+          hover-class="{{item.isFuture ? '' : 'tap-soft'}}"
+          data-date-key="{{item.dateKey}}"
+          data-future="{{item.isFuture}}"
+          bindtap="selectGridDay"
+          aria-role="button"
+          aria-disabled="{{item.isFuture}}"
+          aria-label="{{item.dateKey}}{{item.hasRecords ? '已有记录' : '点击补记'}}"
+        >
+          <text class="day-num">{{item.day}}</text>
+          <text class="day-dot"></text>
+        </view>
+      </block>
+    </view>
+    <view class="grid-hint">点选任一历史日期即可回看或补记</view>
+  </view>
+
   <view wx:if="{{days.length}}" class="day-list">
-    <view wx:for="{{days}}" wx:for-item="day" wx:key="dateKey" class="day-card">
+    <view wx:for="{{days}}" wx:for-item="day" wx:key="dateKey" class="day-card {{day.isSelected ? 'day-card-selected' : ''}}">
       <view class="day-head">
         <view class="day-date"><text class="day-title">{{day.dateTitle}}</text><text class="weekday">{{day.weekdayLabel}}</text></view>
-      <view wx:if="{{day.hasRecords}}" class="day-note tap-target" hover-class="tap-soft" catchtap="openRecap" data-date-key="{{day.dateKey}}" aria-role="button" aria-label="查看{{day.dateTitle}}食光回顾"><text>{{day.note}}</text><image class="note-chevron" src="/assets/icons/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></view>
-      <view wx:else class="day-note">为这天留下一点食光</view>
+        <view wx:if="{{day.hasRecords}}" class="day-note tap-target" hover-class="tap-soft" catchtap="openRecap" data-date-key="{{day.dateKey}}" aria-role="button" aria-label="查看{{day.dateTitle}}食光回顾"><text>{{day.note}}</text><image class="note-chevron" src="/assets/icons/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></view>
+        <view wx:else class="day-note"><text>点下方卡位补记这天的食光</text></view>
       </view>
       <view class="meal-grid">
         <view wx:for="{{day.slots}}" wx:for-item="slot" wx:key="key" class="meal-slot {{slot.record ? 'has-record' : 'is-missing'}} tap-card" hover-class="tap-card-active" bindtap="chooseSource" data-slot="{{slot}}" data-date-key="{{day.dateKey}}" data-id="{{slot.record ? slot.record.id : ''}}" aria-role="button" aria-label="{{day.dateTitle}}{{slot.label}}，{{slot.record ? '查看记录' : '补记餐食'}}">
@@ -28,13 +64,13 @@
           <view class="meal-status {{slot.record ? 'recorded' : ''}}"><text class="status-dot"></text>{{slot.record ? '已记录' : '未记录'}}</view>
         </view>
       </view>
-
     </view>
   </view>
+
   <view wx:if="{{showEmptyState}}" class="empty-state">
     <view class="empty-art" aria-hidden="true"><image src="/assets/icons/bowl.svg" mode="aspectFit" /></view>
     <view class="empty-title">从一餐开始，收藏食光</view>
-    <view class="empty-copy">还没有记录，<br/>回到「今天」，从第一餐开始吧。</view>
+    <view class="empty-copy">这个月还没有记录，<br/>点选上方日期补记，或回到「今天」开始吧。</view>
     <button class="today-button" hover-class="today-button-active" bindtap="backToToday">回到今天</button>
   </view>
 </view>

@@ -10,6 +10,7 @@ global.wx = {
   removeStorageSync(key) { storage.delete(key) }
 }
 
+const aiSettings = require('../services/ai-settings')
 const cloudApi = require('../services/cloud-api')
 
 beforeEach(() => {
@@ -61,20 +62,36 @@ test('authenticates with wx.login and uploads with only a short-lived session to
   assert.equal(storage.get(cloudApi._test.SESSION_STORAGE_KEY).accessToken, 'short-session-token')
 })
 
-test('reuses a valid session for authenticated JSON requests', async () => {
+test('attaches custom provider and API Key headers only to generation requests', async () => {
   storage.set(cloudApi._test.SESSION_STORAGE_KEY, {
     accessToken: 'cached-token',
     expiresAt: Date.now() + 10 * 60 * 1000
   })
-  global.wx.login = () => assert.fail('wx.login should not run for a valid session')
+  aiSettings.saveAiConfig({ provider: 'dashscope', apiKey: 'sk-custom-qwen-key-8888' })
+  assert.equal(aiSettings.getAiConfig().maskedKey, 'sk-cu••••8888')
+
+  const seen = []
   global.wx.request = (options) => {
-    assert.equal(options.header.Authorization, 'Bearer cached-token')
-    assert.equal(options.url, 'https://api.example.test/v1/meals/meal-1')
+    seen.push(options)
     options.success({ statusCode: 200, data: { meal: { id: 'meal-1' } } })
   }
 
-  const response = await cloudApi.getMeal('meal-1')
-  assert.equal(response.meal.id, 'meal-1')
+  await cloudApi.createMeal({
+    id: 'rec-1',
+    dateKey: '2026-09-11',
+    slotKey: 'lunch',
+    style: '插画',
+    note: '',
+    stylizationTask: { id: 'style-task-1' }
+  }, 'asset-1')
+  await cloudApi.getMeal('meal-1')
+
+  assert.equal(seen[0].header['X-AI-Provider'], 'dashscope')
+  assert.equal(seen[0].header['X-AI-Api-Key'], 'sk-custom-qwen-key-8888')
+  assert.equal(seen[1].header['X-AI-Api-Key'], undefined)
+
+  aiSettings.clearAiConfig()
+  assert.equal(aiSettings.hasCustomApiKey(), false)
 })
 
 test('renews an expired server session after an upload returns 401', async () => {

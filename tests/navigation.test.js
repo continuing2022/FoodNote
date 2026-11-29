@@ -98,3 +98,172 @@ test('recap keeps its selected date when switching to the calendar tab', () => {
   assert.match(read('pages/recap/index.js'), /pendingCalendarDateKey = this\.dateKey/)
   assert.match(read('pages/calendar/index.js'), /pendingCalendarDateKey/)
 })
+
+test('home, detail, calendar, and recap bind complete data without broken template fields', () => {
+  const homeJs = read('pages/home/index.js')
+  const homeWxml = read('pages/home/index.wxml')
+  assert.match(homeJs, /yesterdayRecap:/)
+  assert.match(homeWxml, /yesterdayRecap\.recordedMeals/)
+
+  const detailWxml = read('pages/detail/index.wxml')
+  assert.doesNotMatch(detailWxml, /nutrition-card/)
+  assert.match(detailWxml, /note-card/)
+  assert.match(detailWxml, /saveCurrentImage/)
+
+  const settingsWxml = read('pages/settings/index.wxml')
+  assert.match(settingsWxml, /AI 画风密钥/)
+  assert.match(settingsWxml, /saveApiKey/)
+
+  const calendarJs = read('pages/calendar/index.js')
+  assert.match(calendarJs, /slot\.record\.stylizedImage \|\| slot\.record\.imagePath/)
+  assert.match(calendarJs, /buildMonthGrid/)
+
+  const recapJs = read('pages/recap/index.js')
+  assert.match(recapJs, /photoCount:/)
+  assert.match(recapJs, /noteCount:/)
+  assert.match(recapJs, /dayNotes/)
+})
+
+test('all five page controllers execute user flows without runtime errors', async () => {
+  const storage = new Map()
+  const clipboard = []
+  const savedPhotos = []
+  let previewed = null
+  let nextActionTapIndex = 0
+  let modalConfirm = true
+
+  global.getApp = () => ({ globalData: { pendingCalendarDateKey: '' } })
+  global.wx = {
+    getStorageSync: (k) => storage.get(k),
+    setStorageSync: (k, v) => storage.set(k, JSON.parse(JSON.stringify(v))),
+    removeStorageSync: (k) => storage.delete(k),
+    getWindowInfo: () => ({ statusBarHeight: 20, windowWidth: 375 }),
+    getMenuButtonBoundingClientRect: () => ({ top: 24, height: 32, left: 278 }),
+    showToast: () => {},
+    showLoading: () => {},
+    hideLoading: () => {},
+    navigateTo: () => {},
+    navigateBack: () => {},
+    switchTab: () => {},
+    reLaunch: () => {},
+    previewImage: (opts) => { previewed = opts },
+    saveFile: ({ tempFilePath, success }) => success({ savedFilePath: `saved:${tempFilePath}` }),
+    removeSavedFile: ({ success }) => success && success(),
+    saveImageToPhotosAlbum: ({ filePath, success }) => { savedPhotos.push(filePath); success() },
+    setClipboardData: ({ data, success }) => { clipboard.push(data); success && success() },
+    showActionSheet: ({ success }) => success && success({ tapIndex: nextActionTapIndex }),
+    showModal: ({ success }) => success && success({ confirm: modalConfirm })
+  }
+
+  const runtime = require('../config/runtime')
+  const originalMode = runtime.serviceMode
+  runtime.serviceMode = 'local'
+
+  function loadPage(pageRelPath) {
+    let captured = null
+    global.Page = (def) => { captured = def }
+    const resolved = require.resolve(path.join(root, pageRelPath))
+    delete require.cache[resolved]
+    require(resolved)
+    const instance = Object.create(captured)
+    instance.data = JSON.parse(JSON.stringify(captured.data || {}))
+    instance.setData = function (patch) {
+      Object.assign(this.data, patch)
+    }
+    return instance
+  }
+
+  try {
+    const mealService = require('../services/meal-service')
+    const { yesterdayKey, toDateKey } = require('../utils/date')
+    const yKey = yesterdayKey()
+    const tKey = toDateKey(new Date())
+
+    // Seed yesterday record so yesterdayRecap renders on Home
+    const yRec = mealService.createRecord({ dateKey: yKey, slotKey: 'dinner', imagePath: 'y-img' }).record
+    mealService.finishPendingRecords(yRec.createdAt + 2000)
+
+    // 1. Home page
+    const home = loadPage('pages/home/index.js')
+    home.onLoad()
+    home.onShow()
+    assert.equal(home.data.yesterdayRecap.recordedMeals, 1)
+    nextActionTapIndex = 1 // '黏土'
+    home.switchQuickStyle()
+    assert.equal(home.data.currentStyle, '黏土')
+    await home.saveImage(home.data.slots[0], 'temp-breakfast.jpg')
+    assert.equal(home.data.hasRecords, true)
+    const createdId = home.data.slots[0].record.id
+    mealService.finishPendingRecords(Date.now() + 2000)
+    home.onHide()
+
+    // 2. Detail page
+    const detail = loadPage('pages/detail/index.js')
+    detail.onLoad({ id: createdId })
+    detail.onShow()
+    assert.equal('nutrition' in detail.data.record, false)
+    detail.startNoteEdit()
+    detail.onNoteInput({ detail: { value: '热腾腾的燕麦早餐，心情很好！' } })
+    detail.saveNote()
+    assert.equal(detail.data.record.note, '热腾腾的燕麦早餐，心情很好！')
+    detail.previewHeroImage()
+    assert.ok(previewed && previewed.urls.length >= 1)
+    await detail.saveCurrentImage()
+    assert.equal(savedPhotos.length, 1)
+    // Replace image preserves note
+    await detail.replaceImage('temp-breakfast-2.jpg')
+    assert.equal(detail.data.record.note, '热腾腾的燕麦早餐，心情很好！')
+    nextActionTapIndex = 2 // '漫画'
+    detail.promptStyleRetry()
+    assert.equal(detail.data.record.style, '漫画')
+    mealService.finishPendingRecords(Date.now() + 2000)
+    detail.onHide()
+
+    // 3. Calendar page
+    const calendar = loadPage('pages/calendar/index.js')
+    calendar.onLoad({})
+    calendar.onShow()
+    assert.ok(calendar.data.monthCells.length >= 28)
+    calendar.selectGridDay({ currentTarget: { dataset: { dateKey: tKey, future: false } } })
+    assert.ok(calendar.data.days.some((d) => d.dateKey === tKey))
+    calendar.toggleMonthGrid()
+    assert.equal(calendar.data.showMonthGrid, false)
+    calendar.onHide()
+
+    // 4. Recap page
+    const recap = loadPage('pages/recap/index.js')
+    recap.onLoad({ dateKey: tKey })
+    recap.onShow()
+    assert.equal(recap.data.photoCount, 1)
+    assert.equal(recap.data.noteCount, 1)
+    assert.equal(recap.data.dayNotes[0].note, '热腾腾的燕麦早餐，心情很好！')
+    assert.equal(recap.data.title, '今日食光回顾')
+    await recap.saveAllPhotos()
+    assert.equal(savedPhotos.length, 2)
+    recap.onHide()
+
+    // 5. Settings page (including optional AI API Key flow)
+    const settings = loadPage('pages/settings/index.js')
+    settings.onShow()
+    assert.equal(settings.data.summary.totalMeals, 2)
+    assert.equal(settings.data.aiConfig.enabled, false)
+    settings.chooseProvider({ currentTarget: { dataset: { provider: 'tokenhub' } } })
+    assert.equal(settings.data.aiConfig.provider, 'tokenhub')
+    settings.onApiKeyInput({ detail: { value: 'th-secret-key-123456' } })
+    settings.saveApiKey()
+    assert.equal(settings.data.aiConfig.enabled, true)
+    assert.equal(settings.data.aiConfig.maskedKey, 'th-s••••3456')
+    modalConfirm = true
+    settings.confirmClearApiKey()
+    assert.equal(settings.data.aiConfig.enabled, false)
+    settings.exportDiarySummary()
+    assert.equal(clipboard.length, 1)
+    assert.match(clipboard[0], /热腾腾的燕麦早餐/)
+    modalConfirm = true
+    settings.confirmClearAll()
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    assert.equal(mealService.getAllRecords().length, 0)
+  } finally {
+    runtime.serviceMode = originalMode
+  }
+})

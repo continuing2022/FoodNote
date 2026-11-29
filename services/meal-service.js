@@ -1,6 +1,7 @@
 const STORAGE_KEY = 'meal-diary-state-v2'
 const LEGACY_STORAGE_KEY = 'meal-diary-state-v1'
 const MOCK_DELAY_MS = 1300
+const MAX_NOTE_LENGTH = 120
 
 const STYLE_OPTIONS = ['插画', '黏土', '漫画']
 const MEAL_SLOTS = [
@@ -9,14 +10,6 @@ const MEAL_SLOTS = [
   { key: 'dinner', label: '晚餐', emoji: '🌙' },
   { key: 'lateNight', label: '夜宵', emoji: '✨' }
 ]
-
-const portionFactors = { 少: 0.7, 标准: 1, 多: 1.3 }
-const mockNutrition = {
-  breakfast: { items: [{ name: '燕麦牛奶', portion: '标准', group: 'grain' }, { name: '鸡蛋', portion: '标准', group: 'protein' }], calories: 410, protein: 21, fat: 15, carbs: 47 },
-  lunch: { items: [{ name: '米饭', portion: '标准', group: 'grain' }, { name: '清炒时蔬', portion: '标准', group: 'vegetable' }, { name: '鸡胸肉', portion: '标准', group: 'protein' }], calories: 620, protein: 35, fat: 18, carbs: 76 },
-  dinner: { items: [{ name: '番茄牛肉面', portion: '标准', group: 'grain' }, { name: '番茄', portion: '标准', group: 'vegetable' }, { name: '牛肉', portion: '标准', group: 'protein' }], calories: 560, protein: 30, fat: 16, carbs: 72 },
-  lateNight: { items: [{ name: '酸奶', portion: '标准', group: 'protein' }, { name: '水果', portion: '标准', group: 'fruit' }], calories: 230, protein: 9, fat: 6, carbs: 33 }
-}
 
 let sequence = 0
 
@@ -33,47 +26,50 @@ function defaultState() {
   return { schemaVersion: 2, records: [], stylePreference: '插画', lastAutomaticRecapDateKey: '' }
 }
 
-function normalizeNutrition(nutrition) {
-  if (!nutrition) return null
-  const result = clone(nutrition)
-  result.items = Array.isArray(result.items) ? result.items : []
-  result.baseTotals = result.baseTotals || {
-    calories: Number(result.calories) || 0,
-    protein: Number(result.protein) || 0,
-    fat: Number(result.fat) || 0,
-    carbs: Number(result.carbs) || 0
-  }
-  return result
-}
-
-function legacyTask(record, type) {
-  const statusKey = `${type}Status`
-  const fallbackCompleted = type === 'stylization' ? Boolean(record.stylizedImage) : Boolean(record.nutrition)
-  const status = record[statusKey] || (fallbackCompleted ? 'completed' : 'processing')
+function legacyStylizationTask(record) {
+  const fallbackCompleted = Boolean(record.stylizedImage)
+  const rawStatus = record.stylizationStatus || (fallbackCompleted ? 'completed' : 'skipped')
+  const status = ['processing', 'completed', 'failed', 'skipped'].includes(rawStatus) ? rawStatus : 'skipped'
   return {
-    id: `legacy-${type}-${record.id}`,
+    id: `legacy-stylization-${record.id}`,
     status,
     startedAt: record.createdAt || Date.now(),
-    completedAt: status === 'completed' ? (record.updatedAt || record.createdAt || Date.now()) : null,
+    completedAt: status === 'completed' || status === 'skipped' ? (record.updatedAt || record.createdAt || Date.now()) : null,
     error: ''
+  }
+}
+
+function normalizeStylizationTask(task, record) {
+  if (!task || typeof task !== 'object') return legacyStylizationTask(record)
+  const status = ['processing', 'completed', 'failed', 'skipped'].includes(task.status)
+    ? task.status
+    : (record.stylizedImage ? 'completed' : 'skipped')
+  return {
+    ...task,
+    id: task.id || `legacy-stylization-${record.id}`,
+    status,
+    startedAt: task.startedAt || record.createdAt || Date.now(),
+    completedAt: task.completedAt || (status === 'completed' || status === 'skipped' ? (record.updatedAt || Date.now()) : null),
+    error: task.error || ''
   }
 }
 
 function normalizeRecord(record) {
   return {
-    ...record,
-    note: record.note || '',
+    id: record.id,
+    dateKey: record.dateKey,
+    slotKey: record.slotKey,
+    imagePath: record.imagePath,
     imageManaged: Boolean(record.imageManaged),
+    style: STYLE_OPTIONS.includes(record.style) ? record.style : '插画',
+    createdAt: record.createdAt || Date.now(),
+    updatedAt: record.updatedAt || record.createdAt || Date.now(),
+    note: record.note || '',
     stylizedImage: record.stylizedImage || '',
     stylizedImageManaged: Boolean(record.stylizedImageManaged),
-    nutrition: normalizeNutrition(record.nutrition),
-    nutritionCandidate: normalizeNutrition(record.nutritionCandidate),
-    manuallyConfirmed: Boolean(record.manuallyConfirmed),
-    stylizationTask: record.stylizationTask || legacyTask(record, 'stylization'),
-    nutritionTask: record.nutritionTask || legacyTask(record, 'nutrition'),
+    stylizationTask: normalizeStylizationTask(record.stylizationTask, record),
     isMock: record.isMock !== false,
-    remote: record.remote && typeof record.remote === 'object' ? clone(record.remote) : null,
-    updatedAt: record.updatedAt || record.createdAt || Date.now()
+    remote: record.remote && typeof record.remote === 'object' ? clone(record.remote) : null
   }
 }
 
@@ -100,12 +96,14 @@ function writeState(state) {
   return normalized
 }
 
-function makeTask(type, now = Date.now()) {
-  return { id: createId(type), status: 'processing', startedAt: now, completedAt: null, error: '' }
-}
-
-function nutritionForSlot(slotKey) {
-  return normalizeNutrition(mockNutrition[slotKey] || mockNutrition.lunch)
+function makeStylizationTask({ skipped = false, now = Date.now() } = {}) {
+  return {
+    id: createId('stylization'),
+    status: skipped ? 'skipped' : 'processing',
+    startedAt: now,
+    completedAt: skipped ? now : null,
+    error: ''
+  }
 }
 
 function getRecord(dateKey, slotKey) {
@@ -120,29 +118,29 @@ function getAllRecords() {
   return readState().records
 }
 
-function createRecord({ dateKey, slotKey, imagePath, imageManaged = false, isMock = true }) {
+function createRecord({ dateKey, slotKey, imagePath, imageManaged = false, isMock = true, skipStylization = false, style, note }) {
   const now = Date.now()
   const state = readState()
   const replacedRecord = state.records.find((record) => record.dateKey === dateKey && record.slotKey === slotKey) || null
   state.records = state.records.filter((record) => !(record.dateKey === dateKey && record.slotKey === slotKey))
+  const resolvedStyle = STYLE_OPTIONS.includes(style) ? style : (state.stylePreference || '插画')
+  const resolvedNote = typeof note === 'string'
+    ? note.slice(0, MAX_NOTE_LENGTH)
+    : (replacedRecord && replacedRecord.note ? String(replacedRecord.note).slice(0, MAX_NOTE_LENGTH) : '')
   const record = {
     id: createId(`meal-${slotKey}`),
     dateKey,
     slotKey,
     imagePath,
     imageManaged,
-    style: state.stylePreference || '插画',
+    style: resolvedStyle,
     createdAt: now,
     updatedAt: now,
-    note: '',
-    stylizationTask: makeTask('stylization', now),
-    nutritionTask: makeTask('nutrition', now),
+    note: resolvedNote,
+    stylizationTask: makeStylizationTask({ skipped: Boolean(skipStylization), now }),
     stylizedImage: '',
     stylizedImageManaged: false,
-    nutrition: null,
-    nutritionCandidate: null,
-    manuallyConfirmed: false,
-    isMock: isMock !== false,
+    isMock: skipStylization ? false : isMock !== false,
     remote: null
   }
   state.records.unshift(record)
@@ -150,22 +148,16 @@ function createRecord({ dateKey, slotKey, imagePath, imageManaged = false, isMoc
   return { record: normalizeRecord(record), replacedRecord }
 }
 
-function applyTaskResultToState(state, { recordId, taskType, taskId, result, completedAt = Date.now() }) {
+function applyTaskResultToState(state, { recordId, taskType = 'stylization', taskId, result, completedAt = Date.now() }) {
+  if (taskType !== 'stylization') return false
   const record = state.records.find((item) => item.id === recordId)
-  const taskKey = taskType === 'stylization' ? 'stylizationTask' : 'nutritionTask'
-  if (!record || !record[taskKey] || record[taskKey].id !== taskId || record[taskKey].status !== 'processing') return false
-
-  record[taskKey] = { ...record[taskKey], status: 'completed', completedAt, error: '' }
-  record.updatedAt = completedAt
-  if (taskType === 'stylization') {
-    record.stylizedImage = result.imagePath
-    record.stylizedImageManaged = Boolean(result.imageManaged)
-  } else if (record.manuallyConfirmed && record.nutrition) {
-    record.nutritionCandidate = normalizeNutrition(result)
-  } else {
-    record.nutrition = normalizeNutrition(result)
-    record.nutritionCandidate = null
+  if (!record || !record.stylizationTask || record.stylizationTask.id !== taskId || record.stylizationTask.status !== 'processing') {
+    return false
   }
+  record.stylizationTask = { ...record.stylizationTask, status: 'completed', completedAt, error: '' }
+  record.updatedAt = completedAt
+  record.stylizedImage = result.imagePath
+  record.stylizedImageManaged = Boolean(result.imageManaged)
   return true
 }
 
@@ -176,13 +168,20 @@ function applyTaskResult(payload) {
   return true
 }
 
-function failTask({ recordId, taskType, taskId, error }) {
+function failTask({ recordId, taskType = 'stylization', taskId, error }) {
+  if (taskType !== 'stylization') return false
   const state = readState()
   const record = state.records.find((item) => item.id === recordId)
-  const taskKey = taskType === 'stylization' ? 'stylizationTask' : 'nutritionTask'
-  if (!record || !record[taskKey] || record[taskKey].id !== taskId || record[taskKey].status !== 'processing') return false
+  if (!record || !record.stylizationTask || record.stylizationTask.id !== taskId || record.stylizationTask.status !== 'processing') {
+    return false
+  }
   const now = Date.now()
-  record[taskKey] = { ...record[taskKey], status: 'failed', completedAt: now, error: error || '处理失败，请稍后重试。' }
+  record.stylizationTask = {
+    ...record.stylizationTask,
+    status: 'failed',
+    completedAt: now,
+    error: error || '处理失败，请稍后重试。'
+  }
   record.updatedAt = now
   writeState(state)
   return true
@@ -199,15 +198,6 @@ function finishPendingRecords(now = Date.now()) {
         taskType: 'stylization',
         taskId: record.stylizationTask.id,
         result: { imagePath: record.imagePath, imageManaged: false },
-        completedAt: now
-      }) || changed
-    }
-    if (record.nutritionTask.status === 'processing' && now - record.nutritionTask.startedAt >= MOCK_DELAY_MS) {
-      changed = applyTaskResultToState(state, {
-        recordId: record.id,
-        taskType: 'nutrition',
-        taskId: record.nutritionTask.id,
-        result: nutritionForSlot(record.slotKey),
         completedAt: now
       }) || changed
     }
@@ -230,64 +220,20 @@ function updateRecord(id, patch) {
   return normalizeRecord(record)
 }
 
-function startTask(id, taskType) {
+function retryStylization(id, nextStyle, { isMock } = {}) {
   const state = readState()
   const record = state.records.find((item) => item.id === id)
   if (!record) return null
-  const taskKey = taskType === 'stylization' ? 'stylizationTask' : 'nutritionTask'
-  record[taskKey] = makeTask(taskType)
-  record.updatedAt = Date.now()
-  if (taskType === 'nutrition') record.nutritionCandidate = null
-  writeState(state)
-  return normalizeRecord(record)
-}
-
-function retryStylization(id) {
-  return startTask(id, 'stylization')
-}
-
-function retryNutrition(id) {
-  return startTask(id, 'nutrition')
-}
-
-function recalculateNutrition(nutrition) {
-  const result = normalizeNutrition(nutrition)
-  if (!result || !result.items.length) return result
-  const averageFactor = result.items.reduce((sum, item) => sum + (portionFactors[item.portion] || 1), 0) / result.items.length
-  Object.keys(result.baseTotals).forEach((key) => {
-    result[key] = Math.round(result.baseTotals[key] * averageFactor)
-  })
-  return result
-}
-
-function changePortion(id, itemIndex, portion) {
-  if (!Object.prototype.hasOwnProperty.call(portionFactors, portion)) return null
-  const state = readState()
-  const record = state.records.find((item) => item.id === id)
-  if (!record || !record.nutrition || !record.nutrition.items[itemIndex]) return null
-  record.nutrition.items[itemIndex].portion = portion
-  record.nutrition = recalculateNutrition(record.nutrition)
-  record.manuallyConfirmed = true
-  record.nutritionCandidate = null
+  if (STYLE_OPTIONS.includes(nextStyle)) {
+    record.style = nextStyle
+  }
+  if (typeof isMock === 'boolean') {
+    record.isMock = isMock
+  }
+  record.stylizationTask = makeStylizationTask({ skipped: false })
   record.updatedAt = Date.now()
   writeState(state)
   return normalizeRecord(record)
-}
-
-function acceptNutritionCandidate(id) {
-  const state = readState()
-  const record = state.records.find((item) => item.id === id)
-  if (!record || !record.nutritionCandidate) return null
-  record.nutrition = normalizeNutrition(record.nutritionCandidate)
-  record.nutritionCandidate = null
-  record.manuallyConfirmed = true
-  record.updatedAt = Date.now()
-  writeState(state)
-  return normalizeRecord(record)
-}
-
-function dismissNutritionCandidate(id) {
-  return updateRecord(id, { nutritionCandidate: null })
 }
 
 function deleteRecord(id) {
@@ -296,6 +242,58 @@ function deleteRecord(id) {
   state.records = state.records.filter((item) => item.id !== id)
   writeState(state)
   return record
+}
+
+function clearAllRecords() {
+  const state = readState()
+  const removed = state.records.slice()
+  state.records = []
+  state.lastAutomaticRecapDateKey = ''
+  writeState(state)
+  return removed
+}
+
+function getStorageSummary() {
+  const records = readState().records
+  const dateSet = new Set(records.map((item) => item.dateKey))
+  const noteCount = records.filter((item) => Boolean(item.note && item.note.trim())).length
+  return {
+    totalMeals: records.length,
+    totalDays: dateSet.size,
+    noteCount
+  }
+}
+
+function formatExportText() {
+  const records = readState().records.slice()
+  if (!records.length) return ''
+  const slotOrder = { breakfast: 0, lunch: 1, dinner: 2, lateNight: 3 }
+  const slotLabels = { breakfast: '早餐', lunch: '午餐', dinner: '晚餐', lateNight: '夜宵' }
+  records.sort((a, b) => {
+    if (a.dateKey !== b.dateKey) return a.dateKey < b.dateKey ? 1 : -1
+    return (slotOrder[a.slotKey] ?? 9) - (slotOrder[b.slotKey] ?? 9)
+  })
+  const grouped = new Map()
+  records.forEach((record) => {
+    if (!grouped.has(record.dateKey)) grouped.set(record.dateKey, [])
+    grouped.get(record.dateKey).push(record)
+  })
+  const lines = ['食光日记 · 记录备份', `导出日期：${new Date().toISOString().slice(0, 10)}`, '']
+  for (const [dateKey, dayRecords] of grouped.entries()) {
+    lines.push(`【${dateKey}】`)
+    dayRecords.forEach((record) => {
+      const slotName = slotLabels[record.slotKey] || record.slotKey
+      const modeLabel = record.stylizedImage && record.stylizationTask.status === 'completed'
+        ? `${record.style}风格`
+        : '原始照片'
+      lines.push(`- ${slotName}（${modeLabel}）`)
+      if (record.note && record.note.trim()) {
+        lines.push(`  小记：${record.note.trim()}`)
+      }
+    })
+    lines.push('')
+  }
+  return lines.join('\n').trim()
 }
 
 function setStylePreference(style) {
@@ -309,47 +307,13 @@ function getStylePreference() {
   return readState().stylePreference || '插画'
 }
 
-function getDayInsight(dateKey) {
-  const allRecords = getRecords(dateKey)
-  const records = allRecords.filter((record) => record.manuallyConfirmed && record.nutrition)
-  const groups = new Set()
-  records.forEach((record) => record.nutrition.items.forEach((item) => groups.add(item.group)))
-  const suggestions = []
-  if (records.length) {
-    if (!groups.has('vegetable')) suggestions.push('按你确认的记录，今天蔬菜出现得较少；下一餐可以按喜好加一份蔬菜。')
-    if (!groups.has('protein')) suggestions.push('按你确认的记录，今天蛋白质来源不多；下一餐可以考虑蛋、奶、豆制品或肉类。')
-    if (!groups.has('fruit')) suggestions.push('如果方便，可以补充一份水果作为轻松的小点心。')
-    if (!suggestions.length) suggestions.push('今天确认的记录里有主食、蔬菜和蛋白质，搭配看起来很丰富。')
-  }
-  return { recordedMeals: allRecords.length, confirmedMeals: records.length, suggestions, isEstimate: true }
-}
-
 function getDayRecap(dateKey) {
   finishPendingRecords()
   const records = getRecords(dateKey)
-  const totals = { calories: 0, protein: 0, fat: 0, carbs: 0 }
-  let analyzedMeals = 0
-  let confirmedMeals = 0
-
-  records.forEach((record) => {
-    if (!record.nutrition) return
-    analyzedMeals += 1
-    if (record.manuallyConfirmed) confirmedMeals += 1
-    Object.keys(totals).forEach((key) => {
-      totals[key] += Number(record.nutrition[key]) || 0
-    })
-  })
-
-  const insight = getDayInsight(dateKey)
   return {
     dateKey,
     records,
-    recordedMeals: records.length,
-    analyzedMeals,
-    confirmedMeals,
-    totals,
-    suggestions: insight.suggestions,
-    isEstimate: true
+    recordedMeals: records.length
   }
 }
 
@@ -375,30 +339,29 @@ function getSlots(dateKey) {
 }
 
 module.exports = {
+  MAX_NOTE_LENGTH,
   MEAL_SLOTS,
   STYLE_OPTIONS,
-  acceptNutritionCandidate,
   applyTaskResult,
-  changePortion,
+  clearAllRecords,
   createRecord,
   deleteRecord,
-  dismissNutritionCandidate,
   failTask,
   finishPendingRecords,
+  formatExportText,
   getDatesWithRecords,
   getAllRecords,
   getDayRecap,
-  getDayInsight,
   getRecord,
   getRecordById,
   getRecords,
   getSlots,
+  getStorageSummary,
   getStylePreference,
   markAutomaticRecapShown,
-  retryNutrition,
   retryStylization,
   setStylePreference,
   shouldShowAutomaticRecap,
   updateRecord,
-  _test: { LEGACY_STORAGE_KEY, MOCK_DELAY_MS, STORAGE_KEY, normalizeState, recalculateNutrition }
+  _test: { LEGACY_STORAGE_KEY, MOCK_DELAY_MS, STORAGE_KEY, normalizeState }
 }

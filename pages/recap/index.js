@@ -1,8 +1,11 @@
 const mealService = require('../../services/meal-service')
+const imageStorage = require('../../services/image-storage')
 const processingService = require('../../services/processing-service')
 const { fromDateKey, toDateKey, yesterdayKey } = require('../../utils/date')
 
 const WEEKDAYS = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六']
+const SLOT_ORDER = { breakfast: 0, lunch: 1, dinner: 2, lateNight: 3 }
+const SLOT_LABELS = { breakfast: '早餐', lunch: '午餐', dinner: '晚餐', lateNight: '夜宵' }
 const COLLAGE_NOTES = {
   1: '这一餐，\n也值得被记住 ♡',
   2: '生活藏在\n一餐一饭里 ♡',
@@ -41,17 +44,25 @@ Page({
     dateLabel: '',
     weekdayLabel: '',
     title: '食光回顾',
+    headingText: '这一天，也有好好吃饭',
+    summaryRecordLabel: '当日记录',
+    journalTitle: '餐食小记',
     primaryActionLabel: '查看这天的记录',
     secondaryActionLabel: '返回',
+    isAutomatic: false,
     collageNote: '',
+    photoCount: 0,
+    stylizedCount: 0,
+    noteCount: 0,
+    dayNotes: [],
     recap: null
   },
 
   onLoad(query) {
-    this.dateKey = query.dateKey
+    this.dateKey = query.dateKey || toDateKey(new Date())
     this.isAutomatic = query.automatic === '1'
     if (this.isAutomatic) mealService.markAutomaticRecapShown(toDateKey(new Date()))
-    this.setData(navigationMetrics())
+    this.setData({ ...navigationMetrics(), isAutomatic: this.isAutomatic })
   },
 
   onShow() {
@@ -64,20 +75,45 @@ Page({
     const recap = mealService.getDayRecap(this.dateKey)
     if (!recap.recordedMeals) return this.leavePage()
 
+    const todayKey = toDateKey(new Date())
+    const isToday = this.dateKey === todayKey
     const isYesterday = this.dateKey === yesterdayKey()
-    const records = recap.records.map((record, index) => ({
+
+    const orderedRecords = recap.records
+      .slice()
+      .sort((a, b) => (SLOT_ORDER[a.slotKey] ?? 9) - (SLOT_ORDER[b.slotKey] ?? 9))
+
+    const records = orderedRecords.map((record, index) => ({
       ...record,
+      slotLabel: SLOT_LABELS[record.slotKey] || '餐食',
       imageSource: record.stylizedImage || record.imagePath,
       photoClass: `photo-${index + 1}`
     }))
 
+    const dayNotes = records
+      .filter((record) => Boolean(record.note && record.note.trim()))
+      .map((record) => ({
+        id: record.id,
+        slotLabel: record.slotLabel,
+        note: record.note.trim()
+      }))
+
+    const stylizedCount = records.filter((record) => Boolean(record.stylizedImage)).length
+
     this.setData({
       dateKey: this.dateKey,
       ...datePresentation(this.dateKey),
-      title: isYesterday ? '昨日食光回顾' : '食光回顾',
-      primaryActionLabel: isYesterday ? '查看昨天的记录' : '查看这天的记录',
+      title: isToday ? '今日食光回顾' : (isYesterday ? '昨日食光回顾' : '食光回顾'),
+      headingText: isToday ? '今天，也有好好吃饭' : (isYesterday ? '昨天，也有好好吃饭' : '这一天，也有好好吃饭'),
+      summaryRecordLabel: isToday ? '今日记录' : (isYesterday ? '昨日记录' : '当日记录'),
+      journalTitle: isToday ? '今日小记' : (isYesterday ? '昨日小记' : '当日小记'),
+      primaryActionLabel: isToday ? '回到今天继续记录' : (isYesterday ? '查看昨天的记录' : '查看这天的记录'),
       secondaryActionLabel: this.isAutomatic ? '稍后再看' : '返回',
       collageNote: COLLAGE_NOTES[recap.recordedMeals] || '',
+      photoCount: records.length,
+      stylizedCount,
+      noteCount: dayNotes.length,
+      dayNotes,
       recap: { ...recap, records }
     })
   },
@@ -100,6 +136,10 @@ Page({
   },
 
   openDateRecords() {
+    if (this.dateKey === toDateKey(new Date())) {
+      wx.switchTab({ url: '/pages/home/index' })
+      return
+    }
     getApp().globalData.pendingCalendarDateKey = this.dateKey
     wx.switchTab({ url: '/pages/calendar/index' })
   },
@@ -107,5 +147,41 @@ Page({
   openDetail(event) {
     const { id } = event.currentTarget.dataset
     if (id) wx.navigateTo({ url: `/pages/detail/index?id=${id}` })
+  },
+
+  previewPhoto(event) {
+    const { src } = event.currentTarget.dataset
+    const urls = (this.data.recap && this.data.recap.records || []).map((item) => item.imageSource).filter(Boolean)
+    if (!urls.length) return
+    wx.previewImage({ current: src || urls[0], urls })
+  },
+
+  async saveAllPhotos() {
+    const records = (this.data.recap && this.data.recap.records) || []
+    if (!records.length) return
+    wx.showLoading({ title: '正在保存照片', mask: true })
+    try {
+      for (const item of records) {
+        if (item.imageSource) {
+          await imageStorage.saveImageToAlbum(item.imageSource)
+        }
+      }
+      wx.hideLoading()
+      wx.showToast({ title: `已保存 ${records.length} 张食光照片`, icon: 'none' })
+    } catch (error) {
+      wx.hideLoading()
+      wx.showToast({ title: (error && error.message) || '保存失败，请稍后重试', icon: 'none' })
+    }
+  },
+
+  onShareAppMessage() {
+    const { dateLabel, recap } = this.data
+    const cover = recap && recap.records && recap.records[0] ? recap.records[0].imageSource : undefined
+    const count = recap ? recap.recordedMeals : 0
+    return {
+      title: `${dateLabel}的食光日记：好好吃了 ${count} 餐 ♡`,
+      path: '/pages/home/index',
+      imageUrl: cover
+    }
   }
 })

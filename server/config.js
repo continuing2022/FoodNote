@@ -41,6 +41,10 @@ function loadConfig(overrides = {}) {
     aiProvider: process.env.AI_PROVIDER || '',
     tokenhubApiKey: process.env.TOKENHUB_API_KEY || '',
     tokenhubGenerationTimeoutMs: numberFromEnv('TOKENHUB_GENERATION_TIMEOUT_MS', 300000),
+    dashscopeApiKey: process.env.DASHSCOPE_API_KEY || '',
+    dashscopeImageModel: process.env.DASHSCOPE_IMAGE_MODEL || 'qwen-image-edit',
+    dashscopeGenerationTimeoutMs: numberFromEnv('DASHSCOPE_GENERATION_TIMEOUT_MS', 300000),
+    dashscopeRequestTimeoutMs: numberFromEnv('DASHSCOPE_REQUEST_TIMEOUT_MS', 30000),
     hunyuanSecretId: process.env.HUNYUAN_SECRET_ID || '',
     hunyuanSecretKey: process.env.HUNYUAN_SECRET_KEY || '',
     hunyuanRegion: process.env.HUNYUAN_REGION || 'ap-guangzhou',
@@ -66,9 +70,14 @@ function loadConfig(overrides = {}) {
   }
   if (hasAnyCosValue && !hasAllCosValues) throw new Error('COS 环境变量配置不完整。')
   if (!config.aiProvider) config.aiProvider = config.production ? 'tokenhub' : 'local'
-  if (!['local', 'hunyuan', 'tokenhub'].includes(config.aiProvider)) throw new Error('AI_PROVIDER 只允许 local、tokenhub 或 legacy hunyuan。')
+  if (!['local', 'hunyuan', 'tokenhub', 'dashscope'].includes(config.aiProvider)) {
+    throw new Error('AI_PROVIDER 只允许 local、tokenhub、dashscope 或 legacy hunyuan。')
+  }
   if (config.aiProvider === 'tokenhub' && (!Number.isFinite(config.tokenhubGenerationTimeoutMs) || config.tokenhubGenerationTimeoutMs < 1)) {
     throw new Error('TOKENHUB_GENERATION_TIMEOUT_MS 必须大于 0。')
+  }
+  if (config.aiProvider === 'dashscope' && (!Number.isFinite(config.dashscopeGenerationTimeoutMs) || config.dashscopeGenerationTimeoutMs < 1)) {
+    throw new Error('DASHSCOPE_GENERATION_TIMEOUT_MS 必须大于 0。')
   }
   if (Boolean(config.hunyuanSecretId) !== Boolean(config.hunyuanSecretKey)) {
     throw new Error('HUNYUAN_SECRET_ID 和 HUNYUAN_SECRET_KEY 必须成对配置。')

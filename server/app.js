@@ -3,6 +3,8 @@ const http = require('node:http')
 const { loadConfig } = require('./config')
 const { validateAndSanitizeImage } = require('./image-safety')
 const { createProvider } = require('./providers')
+const { createTokenHubProvider } = require('./providers/tokenhub-provider')
+const { createDashScopeProvider } = require('./providers/dashscope-provider')
 const { createAssetStore } = require('./storage')
 const persistentState = require('./db/state-store')
 const {
@@ -14,8 +16,8 @@ const {
 
 const SLOTS = new Set(['breakfast', 'lunch', 'dinner', 'lateNight'])
 const STYLES = new Set(['插画', '黏土', '漫画'])
-const TASK_TYPES = new Set(['stylization', 'nutrition'])
-const PORTIONS = new Set(['少', '标准', '多'])
+const TASK_TYPES = new Set(['stylization'])
+const CUSTOM_AI_PROVIDERS = new Set(['tokenhub', 'dashscope'])
 
 function appError(statusCode, code, message) {
   const error = new Error(message)
@@ -83,31 +85,33 @@ function parseBearer(request, config) {
   return session.sub
 }
 
+function parseCustomAiAuth(request) {
+  const rawKey = typeof request.headers['x-ai-api-key'] === 'string' ? request.headers['x-ai-api-key'].trim() : ''
+  const rawProvider = typeof request.headers['x-ai-provider'] === 'string' ? request.headers['x-ai-provider'].trim().toLowerCase() : ''
+  if (!rawKey && !rawProvider) return null
+  const providerName = rawProvider || 'tokenhub'
+  if (!CUSTOM_AI_PROVIDERS.has(providerName)) {
+    throw appError(400, 'INVALID_AI_PROVIDER', '不支持该生图服务商，请选择腾讯混元或阿里千问。')
+  }
+  if (!/^[\x21-\x7E]{8,256}$/.test(rawKey)) {
+    throw appError(400, 'INVALID_AI_API_KEY', '自定义 API Key 格式无效，请重新粘贴。')
+  }
+  return { provider: providerName, apiKey: rawKey }
+}
+
 function publicBaseUrl(request, config) {
   if (config.publicBaseUrl) return config.publicBaseUrl.replace(/\/+$/, '')
   const protocol = String(request.headers['x-forwarded-proto'] || 'http').split(',')[0].trim()
   return `${protocol}://${request.headers.host}`
 }
 
-function validateNutrition(value) {
-  if (!value || !Array.isArray(value.items) || value.items.length > 30) throw appError(400, 'INVALID_NUTRITION', '营养分析内容无效。')
-  const items = value.items.map((item) => ({
-    name: requiredString(item && item.name, '食物名称', 60),
-    portion: PORTIONS.has(item && item.portion) ? item.portion : (() => { throw appError(400, 'INVALID_PORTION', '份量只允许少、标准或多。') })(),
-    group: requiredString(item && item.group, '食物类别', 40)
-  }))
-  const result = { items }
-  for (const key of ['calories', 'protein', 'fat', 'carbs']) {
-    const number = Number(value[key])
-    if (!Number.isFinite(number) || number < 0 || number > 100000) throw appError(400, 'INVALID_NUTRITION', `${key} 数值无效。`)
-    result[key] = Math.round(number * 10) / 10
-  }
-  return result
-}
-
 function createApplication(options = {}) {
   const config = loadConfig(options.config)
   const provider = options.provider || createProvider(config)
+  const customProviders = {
+    tokenhub: (options.customProviders && options.customProviders.tokenhub) || createTokenHubProvider(config),
+    dashscope: (options.customProviders && options.customProviders.dashscope) || createDashScopeProvider(config)
+  }
   const assetStore = options.assetStore || createAssetStore(config)
   const databasePool = options.databasePool || null
   const state = {
@@ -147,14 +151,16 @@ function createApplication(options = {}) {
   }
 
   function reserveCost(owner, amount) {
+    if (!amount || amount <= 0) return
     const current = state.costsByOwner.get(owner) || 0
     if (current + amount > config.pocBudgetCny) {
-      throw appError(429, 'POC_BUDGET_EXCEEDED', '已达到 POC 预算上限，新的生成任务已停止。')
+      throw appError(429, 'POC_BUDGET_EXCEEDED', '已达到服务端体验额度上限，可在设置页配置你自己的生图 API Key。')
     }
     state.costsByOwner.set(owner, Math.round((current + amount) * 10000) / 10000)
   }
 
   function releaseCost(owner, amount) {
+    if (!amount || amount <= 0) return
     const current = state.costsByOwner.get(owner) || 0
     state.costsByOwner.set(owner, Math.max(0, Math.round((current - amount) * 10000) / 10000))
   }
@@ -179,31 +185,20 @@ function createApplication(options = {}) {
     }
     if (task.completedAt) snapshot.completedAt = task.completedAt
     if (task.error) snapshot.error = task.error
-    if (task.result) {
-      if (task.type === 'stylization') {
-        const asset = state.assets.get(task.result.assetId)
-        if (!asset || asset.deleted) throw new Error('风格化图片资源不存在。')
-        snapshot.result = { assetId: asset.id, ...await assetUrl(request, asset) }
-      } else {
-        snapshot.result = { nutrition: task.result.nutrition }
-      }
+    if (task.result && task.type === 'stylization') {
+      const asset = state.assets.get(task.result.assetId)
+      if (!asset || asset.deleted) throw new Error('风格化图片资源不存在。')
+      snapshot.result = { assetId: asset.id, ...await assetUrl(request, asset) }
     }
     return snapshot
   }
 
   async function mealSnapshot(request, meal) {
-    const [stylization, nutrition] = await Promise.all([
-      taskSnapshot(request, meal.tasks.stylization),
-      taskSnapshot(request, meal.tasks.nutrition)
-    ])
-    const tasks = {
-      stylization,
-      nutrition
-    }
-    const statuses = Object.values(tasks).map((task) => task.status)
-    const status = statuses.every((value) => value === 'completed')
-      ? 'completed'
-      : statuses.some((value) => value === 'failed') ? 'failed' : 'processing'
+    const stylization = meal.tasks.stylization
+      ? await taskSnapshot(request, meal.tasks.stylization)
+      : null
+    const tasks = stylization ? { stylization } : {}
+    const status = stylization ? stylization.status : 'completed'
     return {
       meal: {
         id: meal.id,
@@ -212,8 +207,6 @@ function createApplication(options = {}) {
         slotKey: meal.slotKey,
         style: meal.style,
         note: meal.note,
-        nutrition: meal.nutrition,
-        manuallyConfirmed: meal.manuallyConfirmed,
         status,
         tasks
       }
@@ -255,7 +248,7 @@ function createApplication(options = {}) {
     return asset
   }
 
-  async function completeTask(mealId, type, taskId) {
+  async function completeTask(mealId, type, taskId, customAuth = null) {
     const meal = state.meals.get(mealId)
     if (!meal || meal.deleted || !meal.tasks[type] || meal.tasks[type].id !== taskId) return
     const task = meal.tasks[type]
@@ -266,39 +259,37 @@ function createApplication(options = {}) {
         ...originalAsset,
         buffer: await assetStore.get(originalAsset.objectKey)
       }
-      if (type === 'stylization') {
-        const output = await provider.stylize({
-          meal: { ...meal }, originalAsset: originalWithBuffer, task,
-          isCurrent: () => !meal.deleted && !meal.deleting && meal.tasks[type].id === taskId,
-          onSubmitted: async (jobId, submittedAt) => {
-            task.providerJobId = jobId
-            task.providerSubmittedAt = submittedAt
-            if (databasePool) await persistentState.persistProviderJob(databasePool, task)
-          }
-        })
-        if (meal.deleted || meal.deleting || meal.tasks[type].id !== taskId) return
-        const asset = await addAsset(meal.owner, {
-          buffer: output.buffer,
-          mimeType: output.mimeType,
-          width: output.width || originalAsset.width,
-          height: output.height || originalAsset.height,
-          boundMealId: meal.id,
-          kind: 'stylized'
-        })
-        if (meal.deleted || meal.deleting || meal.tasks[type].id !== taskId) {
-          await assetStore.delete(asset.objectKey)
-          asset.deleted = true
-          if (databasePool) await persistentState.markAssetDeleted(databasePool, asset)
-          return
+      const activeProvider = customAuth
+        ? customProviders[customAuth.provider]
+        : provider
+      const output = await activeProvider.stylize({
+        meal: { ...meal },
+        originalAsset: originalWithBuffer,
+        task,
+        ...(customAuth ? { apiKey: customAuth.apiKey } : {}),
+        isCurrent: () => !meal.deleted && !meal.deleting && meal.tasks[type].id === taskId,
+        onSubmitted: async (jobId, submittedAt) => {
+          task.providerJobId = jobId
+          task.providerSubmittedAt = submittedAt
+          if (databasePool) await persistentState.persistProviderJob(databasePool, task)
         }
-        task.result = { assetId: asset.id }
-      } else {
-        const nutrition = validateNutrition(await provider.analyzeNutrition({ meal, originalAsset: originalWithBuffer }))
-        if (meal.deleted || meal.deleting || meal.tasks[type].id !== taskId) return
-        task.result = { nutrition }
-        if (meal.manuallyConfirmed) meal.candidateNutrition = nutrition
-        else meal.nutrition = nutrition
+      })
+      if (meal.deleted || meal.deleting || meal.tasks[type].id !== taskId) return
+      const asset = await addAsset(meal.owner, {
+        buffer: output.buffer,
+        mimeType: output.mimeType,
+        width: output.width || originalAsset.width,
+        height: output.height || originalAsset.height,
+        boundMealId: meal.id,
+        kind: 'stylized'
+      })
+      if (meal.deleted || meal.deleting || meal.tasks[type].id !== taskId) {
+        await assetStore.delete(asset.objectKey)
+        asset.deleted = true
+        if (databasePool) await persistentState.markAssetDeleted(databasePool, asset)
+        return
       }
+      task.result = { assetId: asset.id }
       task.status = 'completed'
       task.completedAt = Date.now()
       if (databasePool) await persistentState.persistTask(databasePool, meal, task)
@@ -328,9 +319,9 @@ function createApplication(options = {}) {
     return task
   }
 
-  function activateTask(meal, task) {
+  function activateTask(meal, task, customAuth = null) {
     const type = task.type
-    const timer = setTimeout(() => completeTask(meal.id, type, task.id), config.taskDelayMs)
+    const timer = setTimeout(() => completeTask(meal.id, type, task.id, customAuth), config.taskDelayMs)
     if (typeof timer.unref === 'function') timer.unref()
     return task
   }
@@ -457,6 +448,7 @@ function createApplication(options = {}) {
     }
 
     if (method === 'POST' && url.pathname === '/v1/meals') {
+      const customAuth = parseCustomAiAuth(request)
       const body = await readJson(request)
       const clientRecordId = requiredString(body.clientRecordId, 'clientRecordId')
       const key = ownerKey(owner, clientRecordId)
@@ -469,9 +461,8 @@ function createApplication(options = {}) {
       const asset = ownedAsset(owner, requiredString(body.originalAssetId, 'originalAssetId'))
       if (asset.boundMealId) throw appError(409, 'ASSET_ALREADY_BOUND', '照片已经绑定到另一条餐食记录。')
       const stylizationId = requiredString(body.tasks && body.tasks.stylization && body.tasks.stylization.clientTaskId, 'stylization clientTaskId')
-      const nutritionId = requiredString(body.tasks && body.tasks.nutrition && body.tasks.nutrition.clientTaskId, 'nutrition clientTaskId')
-      const totalCost = config.stylizationCostCny + config.nutritionCostCny
-      reserveCost(owner, totalCost)
+      const taskCost = customAuth ? 0 : config.stylizationCostCny
+      reserveCost(owner, taskCost)
       const meal = {
         id: `meal_${crypto.randomUUID()}`,
         owner,
@@ -486,24 +477,21 @@ function createApplication(options = {}) {
         manuallyConfirmed: false,
         deleted: false,
         tasks: {},
-        usedTaskClientIds: { stylization: new Set(), nutrition: new Set() }
+        usedTaskClientIds: { stylization: new Set() }
       }
       const stylizationTask = buildTask(meal, 'stylization', stylizationId)
-      const nutritionTask = buildTask(meal, 'nutrition', nutritionId)
       try {
         if (databasePool) {
           await persistentState.createMeal(databasePool, meal, asset, {
-            stylization: config.stylizationCostCny,
-            nutrition: config.nutritionCostCny
+            stylization: taskCost
           })
         }
         state.meals.set(meal.id, meal)
         state.mealsByClientId.set(key, meal.id)
         asset.boundMealId = meal.id
-        activateTask(meal, stylizationTask)
-        activateTask(meal, nutritionTask)
+        activateTask(meal, stylizationTask, customAuth)
       } catch (error) {
-        releaseCost(owner, totalCost)
+        releaseCost(owner, taskCost)
         throw error
       }
       return sendJson(response, 201, await mealSnapshot(request, meal))
@@ -547,6 +535,7 @@ function createApplication(options = {}) {
 
     const taskMatch = /^\/v1\/meals\/([^/]+)\/tasks\/([^/]+)$/.exec(url.pathname)
     if (method === 'POST' && taskMatch) {
+      const customAuth = parseCustomAiAuth(request)
       const meal = ownedMeal(owner, decodeURIComponent(taskMatch[1]))
       const type = decodeURIComponent(taskMatch[2])
       if (!TASK_TYPES.has(type)) throw appError(404, 'TASK_TYPE_NOT_FOUND', '处理任务类型不存在。')
@@ -555,20 +544,15 @@ function createApplication(options = {}) {
       if (meal.usedTaskClientIds[type].has(clientTaskId)) return sendJson(response, 200, await mealSnapshot(request, meal))
       const oldTask = meal.tasks[type]
       const previousStyle = meal.style
-      let taskCost
-      if (type === 'stylization') {
-        const style = requiredString(body.style, 'style', 20)
-        if (!STYLES.has(style)) throw appError(400, 'INVALID_STYLE', '风格选项无效。')
-        meal.style = style
-        taskCost = config.stylizationCostCny
-      } else {
-        taskCost = config.nutritionCostCny
-      }
+      const style = requiredString(body.style, 'style', 20)
+      if (!STYLES.has(style)) throw appError(400, 'INVALID_STYLE', '风格选项无效。')
+      meal.style = style
+      const taskCost = customAuth ? 0 : config.stylizationCostCny
       reserveCost(owner, taskCost)
       const newTask = buildTask(meal, type, clientTaskId)
       try {
         if (databasePool) await persistentState.retryTask(databasePool, meal, oldTask, newTask, taskCost)
-        activateTask(meal, newTask)
+        activateTask(meal, newTask, customAuth)
       } catch (error) {
         meal.style = previousStyle
         meal.tasks[type] = oldTask
@@ -576,17 +560,6 @@ function createApplication(options = {}) {
         releaseCost(owner, taskCost)
         throw error
       }
-      return sendJson(response, 200, await mealSnapshot(request, meal))
-    }
-
-    const nutritionMatch = /^\/v1\/meals\/([^/]+)\/nutrition$/.exec(url.pathname)
-    if (method === 'PUT' && nutritionMatch) {
-      const meal = ownedMeal(owner, decodeURIComponent(nutritionMatch[1]))
-      const body = await readJson(request)
-      if (body.manuallyConfirmed !== true) throw appError(400, 'CONFIRMATION_REQUIRED', '必须明确标记为人工确认。')
-      meal.nutrition = validateNutrition(body.nutrition)
-      meal.manuallyConfirmed = true
-      if (databasePool) await persistentState.persistMeal(databasePool, meal)
       return sendJson(response, 200, await mealSnapshot(request, meal))
     }
 

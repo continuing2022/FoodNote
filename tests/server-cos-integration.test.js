@@ -68,8 +68,7 @@ test('server stores originals and generated images by private user key and delet
         style: '插画',
         originalAssetId: assetId,
         tasks: {
-          stylization: { clientTaskId: 'cos-style-1' },
-          nutrition: { clientTaskId: 'cos-nutrition-1' }
+          stylization: { clientTaskId: 'cos-style-1' }
         }
       })
     })

@@ -7,7 +7,8 @@
     </view>
     <view class="journal-quote" aria-hidden="true">好好吃饭<br/>热爱生活 ♡</view>
   </view>
-  <view wx:if="{{yesterdayRecap.recordedMeals}}" class="recap-card tap-card" hover-class="tap-card-active" bindtap="openYesterdayRecap" aria-role="button" aria-label="查看昨天的食光记录">
+
+  <view wx:if="{{yesterdayRecap && yesterdayRecap.recordedMeals}}" class="recap-card tap-card" hover-class="tap-card-active" bindtap="openYesterdayRecap" aria-role="button" aria-label="查看昨天的食光记录">
     <view class="recap-polaroid" aria-hidden="true">
       <image class="recap-photo" src="{{yesterdayRecap.records[0].stylizedImage || yesterdayRecap.records[0].imagePath}}" mode="aspectFill" />
     </view>
@@ -18,19 +19,35 @@
     </view>
     <image class="ui-icon recap-arrow" src="/assets/icons/chevron-right.svg" mode="aspectFit" aria-hidden="true" />
   </view>
+
   <view class="section-heading">
-    <view class="section-title">今天吃了什么</view>
-    <view class="section-note">收藏生活的温柔</view>
+    <view class="section-title-group">
+      <view class="section-title">今天吃了什么</view>
+      <view wx:if="{{hasRecords}}" class="today-recap-link tap-target" hover-class="tap-soft" bindtap="openTodayRecap" aria-role="button" aria-label="查看今日食光拼贴">
+        <text>今日拼贴</text>
+        <image class="mini-chevron" src="/assets/icons/chevron-right.svg" mode="aspectFit" aria-hidden="true" />
+      </view>
+    </view>
+    <view class="style-pill tap-target" hover-class="tap-soft" bindtap="switchQuickStyle" aria-role="button" aria-label="{{canStylize ? '当前默认风格：' + currentStyle + '，点击切换' : '当前为原图模式，点击配置 AI 画风'}}">
+      <text class="style-dot">{{canStylize ? '✦' : '◇'}}</text>
+      <text>{{canStylize ? currentStyle + '风' : '原图模式'}}</text>
+      <text class="style-caret">▾</text>
+    </view>
   </view>
+
   <view class="slot-list is-grid {{hasRecords ? 'has-records' : ''}}">
     <view wx:for="{{slots}}" wx:for-item="slot" wx:key="key" class="meal-card meal-{{slot.key}} {{slot.record ? 'filled' : 'empty'}}">
       <view wx:if="{{slot.record}}" class="record-row tap-card" hover-class="tap-card-active" bindtap="openDetail" data-id="{{slot.record.id}}" aria-role="button" aria-label="查看{{slot.label}}详情">
-        <view class="record-image-wrap"><image class="meal-image" src="{{slot.imageSource}}" mode="aspectFill" /></view>
+        <view class="record-image-wrap">
+          <image class="meal-image" src="{{slot.imageSource}}" mode="aspectFill" />
+          <view wx:if="{{slot.hasStylized}}" class="style-badge">{{slot.record.style}}</view>
+        </view>
         <view class="record-copy">
           <view class="record-heading">
             <view class="record-title">{{slot.label}}</view>
             <view class="more-button tap-target" hover-class="tap-soft" catchtap="showRecordActions" data-slot="{{slot}}" aria-role="button" aria-label="{{slot.label}}更多操作"><image class="ui-icon" src="/assets/icons/more.svg" mode="aspectFit" aria-hidden="true" /></view>
           </view>
+          <view wx:if="{{slot.record.note}}" class="record-note-snippet">“{{slot.record.note}}”</view>
           <view wx:for="{{slot.statusLines}}" wx:for-item="line" wx:key="text" class="status-line status-{{line.state}}">
             <text class="status-mark">{{line.state === 'complete' || line.state === 'saved' ? '✓' : (line.state === 'failed' ? '!' : '·')}}</text><text>{{line.text}}</text>
           </view>

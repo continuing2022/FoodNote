@@ -1,4 +1,5 @@
 const runtime = require('../config/runtime')
+const aiSettings = require('./ai-settings')
 
 const SESSION_STORAGE_KEY = 'meal-diary-cloud-session-v1'
 const SESSION_EXPIRY_MARGIN_MS = 60 * 1000
@@ -17,6 +18,15 @@ function getApiBaseUrl() {
     throw apiError('远端服务需要配置 HTTPS API 地址。', { code: 'INVALID_API_BASE_URL' })
   }
   return baseUrl
+}
+
+function customAiHeaders() {
+  const aiConfig = aiSettings.getAiConfig()
+  if (!aiConfig.enabled) return {}
+  return {
+    'X-AI-Provider': aiConfig.provider,
+    'X-AI-Api-Key': aiConfig.apiKey
+  }
 }
 
 function parseBody(body) {
@@ -38,7 +48,7 @@ function responseError(response) {
   return apiError(message, { code: body.code || 'HTTP_ERROR', statusCode: response.statusCode })
 }
 
-function rawRequest({ path, method = 'GET', data, token }) {
+function rawRequest({ path, method = 'GET', data, token, extraHeaders }) {
   return new Promise((resolve, reject) => {
     wx.request({
       url: `${getApiBaseUrl()}${path}`,
@@ -48,7 +58,8 @@ function rawRequest({ path, method = 'GET', data, token }) {
       header: {
         Accept: 'application/json',
         'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {})
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(extraHeaders || {})
       },
       success: (response) => {
         if (response.statusCode < 200 || response.statusCode >= 300) return reject(responseError(response))
@@ -124,7 +135,7 @@ function uploadFile({ path, filePath, formData, token }) {
         if (response.statusCode < 200 || response.statusCode >= 300) return reject(responseError(response))
         resolve(parseBody(response.data))
       },
-      fail: (error) => reject(apiError(error.errMsg || '照片上传失败，请稍后重试。', { code: 'UPLOAD_FAILED' }))
+      fail: (error) => reject(apiError(error.errMsg || '照片上传失败，请稍后重试。', { code: 'NETWORK_ERROR' }))
     })
   })
 }
@@ -156,6 +167,7 @@ function createMeal(record, assetId) {
   return request({
     path: '/v1/meals',
     method: 'POST',
+    extraHeaders: customAiHeaders(),
     data: {
       clientRecordId: record.id,
       dateKey: record.dateKey,
@@ -164,8 +176,7 @@ function createMeal(record, assetId) {
       note: record.note || '',
       originalAssetId: assetId,
       tasks: {
-        stylization: { clientTaskId: record.stylizationTask.id },
-        nutrition: { clientTaskId: record.nutritionTask.id }
+        stylization: { clientTaskId: record.stylizationTask.id }
       }
     }
   })
@@ -179,20 +190,13 @@ function retryTask(mealId, taskType, clientTaskId, style) {
   return request({
     path: `/v1/meals/${encodeURIComponent(mealId)}/tasks/${encodeURIComponent(taskType)}`,
     method: 'POST',
+    extraHeaders: customAiHeaders(),
     data: { clientTaskId, ...(taskType === 'stylization' ? { style } : {}) }
   })
 }
 
 function updateMeal(mealId, patch) {
   return request({ path: `/v1/meals/${encodeURIComponent(mealId)}`, method: 'PATCH', data: patch })
-}
-
-function confirmNutrition(mealId, nutrition) {
-  return request({
-    path: `/v1/meals/${encodeURIComponent(mealId)}/nutrition`,
-    method: 'PUT',
-    data: { nutrition, manuallyConfirmed: true }
-  })
 }
 
 function deleteMeal(mealId) {
@@ -205,7 +209,6 @@ function deleteUpload(assetId) {
 
 module.exports = {
   clearSession,
-  confirmNutrition,
   createMeal,
   deleteMeal,
   deleteUpload,
@@ -213,5 +216,5 @@ module.exports = {
   retryTask,
   updateMeal,
   uploadOriginal,
-  _test: { SESSION_STORAGE_KEY, getApiBaseUrl, parseBody, rawRequest }
+  _test: { SESSION_STORAGE_KEY, customAiHeaders, getApiBaseUrl, parseBody, rawRequest }
 }

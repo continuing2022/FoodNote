@@ -88,7 +88,7 @@
   display: flex;
   align-items: center;
   box-sizing: border-box;
-  max-width: calc(100% - 32rpx);
+  max-width: calc(100% - 172rpx);
   padding: 8rpx 14rpx;
   border: 1rpx solid var(--glass-border);
   border-radius: 999rpx;
@@ -96,6 +96,24 @@
   color: var(--muted);
   font-size: 22rpx;
   line-height: 1.4;
+  backdrop-filter: blur(8px);
+}
+
+.save-album-pill {
+  position: absolute;
+  right: 16rpx;
+  bottom: 16rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 52rpx;
+  padding: 0 22rpx;
+  border: 1rpx solid var(--glass-border);
+  border-radius: 999rpx;
+  background: rgba(31, 31, 31, .62);
+  color: #fff9f3;
+  font-size: 22rpx;
+  font-weight: 500;
   backdrop-filter: blur(8px);
 }
 
@@ -222,8 +240,11 @@
 }
 
 .note-card {
-  padding: 0 0 24rpx;
-  border-bottom: 1rpx solid var(--line);
+  margin-top: 28rpx;
+  padding: 24rpx 26rpx 26rpx;
+  border: 1rpx solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--surface);
 }
 
 .card-heading {
@@ -293,6 +314,45 @@
   color: var(--ink);
   font-size: 28rpx;
   line-height: 44rpx;
+}
+
+.note-editor-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 14rpx;
+}
+
+.note-counter {
+  color: var(--quiet);
+  font-size: 22rpx;
+}
+
+.note-actions {
+  display: flex;
+  align-items: center;
+  gap: 14rpx;
+}
+
+.note-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 60rpx;
+  padding: 0 24rpx;
+  border-radius: 999rpx;
+  font-size: 24rpx;
+  font-weight: 500;
+}
+
+.note-btn-cancel {
+  color: var(--muted);
+  background: #efede8;
+}
+
+.note-btn-save {
+  color: var(--surface);
+  background: var(--brand);
 }
 
 /* Flow with the note, so the toolbar never leaves a large artificial gap. */

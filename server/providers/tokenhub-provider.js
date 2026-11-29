@@ -46,20 +46,20 @@ function createTokenHubProvider(config, dependencies = {}) {
   return {
     name: 'tokenhub',
     configured: Boolean(config.tokenhubApiKey),
-    capabilities: { stylization: 'tokenhub', model: MODEL, nutrition: 'local-poc', moderation: 'local-poc' },
+    capabilities: { stylization: 'tokenhub', model: MODEL, moderation: 'local-poc' },
     moderateImage: local.moderateImage,
-    analyzeNutrition: local.analyzeNutrition,
-    async stylize({ meal, originalAsset, task = {}, onSubmitted = async () => {}, isCurrent = () => true }) {
+    async stylize({ meal, originalAsset, task = {}, apiKey, onSubmitted = async () => {}, isCurrent = () => true }) {
       let stage = 'validate'
       let status
       let upstreamCode
       let requestId
+      const effectiveKey = String(apiKey || config.tokenhubApiKey || '').trim()
       const checkCurrent = () => {
         if (!isCurrent()) throw fail('TASK_CANCELLED', '任务已被替换或删除。')
       }
       try {
         checkCurrent()
-        if (!config.tokenhubApiKey) throw fail('TOKENHUB_NOT_CONFIGURED', '请在 Render 后端配置 TOKENHUB_API_KEY，并开通 TokenHub 生图模型。')
+        if (!effectiveKey) throw fail('TOKENHUB_NOT_CONFIGURED', '请先在设置页配置腾讯混元 TokenHub API Key。')
         if (!STYLE_PROMPTS[meal.style]) throw fail('TOKENHUB_INVALID_STYLE', '不支持该图片风格。')
         // Synchronous generation cannot resume by job ID. Do not pay for a second
         // request automatically when a persisted in-flight task is restored.
@@ -72,7 +72,7 @@ function createTokenHubProvider(config, dependencies = {}) {
         const response = await fetchImpl(ENDPOINT, {
           method: 'POST', redirect: 'error',
           signal: AbortSignal.timeout(config.tokenhubGenerationTimeoutMs),
-          headers: { Authorization: `Bearer ${config.tokenhubApiKey}`, 'Content-Type': 'application/json' },
+          headers: { Authorization: `Bearer ${effectiveKey}`, 'Content-Type': 'application/json' },
           body: JSON.stringify({
             model: MODEL,
             generate_max_pixels: 1048576,

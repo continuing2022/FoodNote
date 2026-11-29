@@ -86,7 +86,7 @@ async function hydrateState(pool, state) {
   }
   for (const row of tasksResult.rows) {
     const meal = state.meals.get(row.meal_id)
-    if (!meal) continue
+    if (!meal || !meal.usedTaskClientIds[row.type]) continue
     meal.usedTaskClientIds[row.type].add(row.client_task_id)
     if (row.is_current) meal.tasks[row.type] = taskFromRow(row)
   }
@@ -135,8 +135,9 @@ async function createMeal(pool, meal, asset, costs) {
       meal.manuallyConfirmed
     ])
     await client.query('UPDATE assets SET bound_meal_id = $1 WHERE id = $2 AND owner_id = $3', [meal.id, asset.id, meal.owner])
-    for (const type of ['stylization', 'nutrition']) {
+    for (const type of Object.keys(meal.tasks)) {
       const task = meal.tasks[type]
+      if (!task) continue
       const values = taskValues(task)
       await client.query(`
         INSERT INTO processing_tasks (
@@ -146,7 +147,7 @@ async function createMeal(pool, meal, asset, costs) {
       `, [values[0], meal.id, ...values.slice(1)])
       await client.query(
         'INSERT INTO cost_ledger (owner_id, task_id, amount_cny) VALUES ($1,$2,$3)',
-        [meal.owner, task.id, costs[type]]
+        [meal.owner, task.id, costs[type] || 0]
       )
     }
     await client.query('COMMIT')

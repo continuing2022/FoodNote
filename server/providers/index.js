@@ -5,6 +5,10 @@ function createProvider(config) {
     const { createTokenHubProvider } = require('./tokenhub-provider')
     return createTokenHubProvider(config)
   }
+  if (config.aiProvider === 'dashscope') {
+    const { createDashScopeProvider } = require('./dashscope-provider')
+    return createDashScopeProvider(config)
+  }
   if (config.aiProvider === 'hunyuan') {
     const { createHunyuanProvider } = require('./hunyuan-provider')
     return createHunyuanProvider(config)

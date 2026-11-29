@@ -1,32 +1,36 @@
 const runtime = require('../config/runtime')
+const aiSettings = require('./ai-settings')
 const cloudApi = require('./cloud-api')
 const mealService = require('./meal-service')
 
 const activeStarts = new Map()
+const activeWatchers = new Set()
 const DELETE_QUEUE_KEY = 'meal-diary-cloud-delete-queue-v1'
 
 function isRemoteMode() {
   return runtime.serviceMode === 'remote'
 }
 
-function runDetached(work) {
-  Promise.resolve(work).catch(() => {})
+function canStylize() {
+  if (!isRemoteMode()) return true
+  return aiSettings.hasCustomApiKey()
 }
 
-function taskKey(taskType) {
-  return taskType === 'stylization' ? 'stylizationTask' : 'nutritionTask'
+function notifyWatchers() {
+  activeWatchers.forEach((watcher) => watcher())
+}
+
+function runDetached(work) {
+  Promise.resolve(work).catch(() => {})
 }
 
 function mealFromSnapshot(snapshot) {
   return snapshot && snapshot.meal ? snapshot.meal : snapshot
 }
 
-function resultForTask(taskType, task) {
-  if (taskType === 'stylization') {
-    const imagePath = task.result && (task.result.imageUrl || task.result.imagePath)
-    return imagePath ? { imagePath, imageManaged: false } : null
-  }
-  return task.result && (task.result.nutrition || task.result)
+function stylizationResultFromTask(task) {
+  const imagePath = task && task.result && (task.result.imageUrl || task.result.imagePath)
+  return imagePath ? { imagePath, imageManaged: false } : null
 }
 
 function applyRemoteSnapshot(recordId, snapshot) {
@@ -35,8 +39,10 @@ function applyRemoteSnapshot(recordId, snapshot) {
   if (!record || !remoteMeal || !remoteMeal.id) return false
 
   const remoteTasks = remoteMeal.tasks || {}
-  const stylizationResult = remoteTasks.stylization && remoteTasks.stylization.result
+  const remoteStylization = remoteTasks.stylization
+  const stylizationResult = remoteStylization && remoteStylization.result
   const patch = {
+    ...(remoteMeal.style && mealService.STYLE_OPTIONS.includes(remoteMeal.style) ? { style: remoteMeal.style } : {}),
     remote: {
       ...(record.remote || {}),
       mealId: remoteMeal.id,
@@ -50,65 +56,49 @@ function applyRemoteSnapshot(recordId, snapshot) {
     patch.remote.stylizedImageExpiresAt = stylizationResult.imageExpiresAt || patch.remote.stylizedImageExpiresAt
     if (
       record.stylizationTask.status === 'completed' &&
-      remoteTasks.stylization.clientTaskId === record.stylizationTask.id
+      remoteStylization.clientTaskId === record.stylizationTask.id
     ) {
       patch.stylizedImage = stylizationResult.imageUrl || stylizationResult.imagePath || record.stylizedImage
     }
   }
 
-  ;['stylization', 'nutrition'].forEach((type) => {
-    const localKey = taskKey(type)
-    const remoteTask = remoteTasks[type]
-    if (
-      remoteTask && remoteTask.id && record[localKey] &&
-      remoteTask.clientTaskId === record[localKey].id
-    ) {
-      patch[localKey] = { ...record[localKey], remoteId: remoteTask.id }
-    }
-  })
+  if (
+    remoteStylization &&
+    remoteStylization.id &&
+    record.stylizationTask &&
+    remoteStylization.clientTaskId === record.stylizationTask.id
+  ) {
+    patch.stylizationTask = { ...record.stylizationTask, remoteId: remoteStylization.id }
+  }
   mealService.updateRecord(recordId, patch)
 
-  let changed = false
-  ;['stylization', 'nutrition'].forEach((type) => {
-    const latest = mealService.getRecordById(recordId)
-    const localTask = latest && latest[taskKey(type)]
-    const remoteTask = remoteTasks[type]
-    if (!localTask || !remoteTask || localTask.status !== 'processing') return
-    if (remoteTask.clientTaskId !== localTask.id) return
+  const latest = mealService.getRecordById(recordId)
+  const localTask = latest && latest.stylizationTask
+  if (!localTask || !remoteStylization || localTask.status !== 'processing') return false
+  if (remoteStylization.clientTaskId !== localTask.id) return false
 
-    if (remoteTask.status === 'completed') {
-      const result = resultForTask(type, remoteTask)
-      if (result) {
-        changed = mealService.applyTaskResult({
-          recordId,
-          taskType: type,
-          taskId: localTask.id,
-          result,
-          completedAt: remoteTask.completedAt || Date.now()
-        }) || changed
-      }
-    } else if (remoteTask.status === 'failed') {
-      changed = mealService.failTask({
+  if (remoteStylization.status === 'completed') {
+    const result = stylizationResultFromTask(remoteStylization)
+    if (result) {
+      return mealService.applyTaskResult({
         recordId,
-        taskType: type,
+        taskType: 'stylization',
         taskId: localTask.id,
-        error: remoteTask.error && remoteTask.error.message ? remoteTask.error.message : '云端处理失败，请稍后重试。'
-      }) || changed
+        result,
+        completedAt: remoteStylization.completedAt || Date.now()
+      })
     }
-  })
-  return changed
-}
-
-function failCapturedTasks(recordId, capturedTasks, error) {
-  const message = error && error.message ? error.message : '云端处理启动失败，请稍后重试。'
-  ;['stylization', 'nutrition'].forEach((type) => {
-    mealService.failTask({
+  } else if (remoteStylization.status === 'failed') {
+    return mealService.failTask({
       recordId,
-      taskType: type,
-      taskId: capturedTasks[type],
-      error: message
+      taskType: 'stylization',
+      taskId: localTask.id,
+      error: remoteStylization.error && remoteStylization.error.message
+        ? remoteStylization.error.message
+        : '云端生图失败，请稍后重试。'
     })
-  })
+  }
+  return false
 }
 
 async function startRemoteRecord(recordId) {
@@ -116,13 +106,12 @@ async function startRemoteRecord(recordId) {
 
   const work = (async () => {
     const record = mealService.getRecordById(recordId)
-    if (!record || record.isMock !== false) return null
-    if (record.remote && record.remote.mealId) return cloudApi.getMeal(record.remote.mealId).then((snapshot) => applyRemoteSnapshot(recordId, snapshot))
-
-    const capturedTasks = {
-      stylization: record.stylizationTask.id,
-      nutrition: record.nutritionTask.id
+    if (!record || record.isMock !== false || record.stylizationTask.status === 'skipped') return null
+    if (record.remote && record.remote.mealId) {
+      return cloudApi.getMeal(record.remote.mealId).then((snapshot) => applyRemoteSnapshot(recordId, snapshot))
     }
+
+    const capturedTaskId = record.stylizationTask.id
     let asset = null
     try {
       mealService.updateRecord(recordId, { remote: { status: 'uploading', startedAt: Date.now() } })
@@ -153,7 +142,12 @@ async function startRemoteRecord(recordId) {
         queueDeletionTarget('upload', asset.id)
         runDetached(flushDeleteQueue())
       }
-      failCapturedTasks(recordId, capturedTasks, error)
+      mealService.failTask({
+        recordId,
+        taskType: 'stylization',
+        taskId: capturedTaskId,
+        error: error && error.message ? error.message : '云端生图启动失败，请稍后重试。'
+      })
       throw error
     }
   })().finally(() => activeStarts.delete(recordId))
@@ -202,12 +196,24 @@ async function flushDeleteQueue() {
 }
 
 function createRecord(input) {
-  const result = mealService.createRecord({ ...input, isMock: !isRemoteMode() })
-  if (!isRemoteMode()) return result
+  const remote = isRemoteMode()
+  const shouldStylize = canStylize()
+  const result = mealService.createRecord({
+    ...input,
+    isMock: !remote,
+    skipStylization: remote && !shouldStylize
+  })
   queueRemoteDeletion(result.replacedRecord)
-  runDetached(flushDeleteQueue())
-  result.processing = startRemoteRecord(result.record.id)
+  if (remote && readDeleteQueue().length) {
+    runDetached(flushDeleteQueue())
+  }
+  if (!remote || !shouldStylize) {
+    notifyWatchers()
+    return result
+  }
+  result.processing = startRemoteRecord(result.record.id).finally(() => notifyWatchers())
   runDetached(result.processing)
+  notifyWatchers()
   return result
 }
 
@@ -232,11 +238,14 @@ async function refreshPending() {
     mealService.finishPendingRecords()
     return false
   }
-  await flushDeleteQueue()
+  if (readDeleteQueue().length) {
+    await flushDeleteQueue()
+  }
   const unbound = mealService.getAllRecords().filter((record) => (
     record.isMock === false &&
     (!record.remote || !record.remote.mealId) &&
-    (record.stylizationTask.status === 'processing' || record.nutritionTask.status === 'processing')
+    record.stylizationTask.status === 'processing' &&
+    canStylize()
   ))
   await Promise.all(unbound.map((record) => startRemoteRecord(record.id).catch(() => false)))
 
@@ -245,7 +254,6 @@ async function refreshPending() {
     record.remote && record.remote.mealId &&
     (
       record.stylizationTask.status === 'processing' ||
-      record.nutritionTask.status === 'processing' ||
       (
         record.remote.stylizedImageExpiresAt &&
         Number(record.remote.stylizedImageExpiresAt) <= Date.now() + 5 * 60 * 1000
@@ -258,55 +266,91 @@ async function refreshPending() {
 
 function hasPendingRecords() {
   return mealService.getAllRecords().some((record) => (
-    record.isMock === false &&
-    (record.stylizationTask.status === 'processing' || record.nutritionTask.status === 'processing')
+    record.isMock === false && record.stylizationTask.status === 'processing'
+  ))
+}
+
+function hasLocalPendingRecords() {
+  return mealService.getAllRecords().some((record) => (
+    record.isMock !== false && record.stylizationTask.status === 'processing'
   ))
 }
 
 function watchPending(onRefresh) {
-  if (!isRemoteMode()) return () => {}
   let stopped = false
   let timer = null
-  const interval = Math.max(1000, Number(runtime.taskPollIntervalMs) || 2500)
+  let running = false
+  const interval = isRemoteMode()
+    ? Math.max(1000, Number(runtime.taskPollIntervalMs) || 2500)
+    : 700
+
+  const scheduleNext = () => {
+    if (stopped || timer) return
+    const shouldPoll = isRemoteMode()
+      ? (hasPendingRecords() || hasLocalPendingRecords() || readDeleteQueue().length > 0)
+      : hasLocalPendingRecords()
+    if (!shouldPoll) return
+    timer = setTimeout(() => {
+      timer = null
+      tick()
+    }, interval)
+  }
 
   const tick = async () => {
-    await refreshPending()
+    if (stopped || running) return
+    running = true
+    try {
+      await refreshPending()
+      if (!stopped && typeof onRefresh === 'function') onRefresh()
+    } finally {
+      running = false
+      scheduleNext()
+    }
+  }
+
+  const wakeup = () => {
     if (stopped) return
     if (typeof onRefresh === 'function') onRefresh()
-    if (hasPendingRecords()) timer = setTimeout(tick, interval)
+    scheduleNext()
   }
+
+  activeWatchers.add(wakeup)
   tick()
   return () => {
     stopped = true
+    activeWatchers.delete(wakeup)
     if (timer) clearTimeout(timer)
   }
 }
 
-async function sendRetry(record, type) {
+async function sendRetry(record) {
   try {
-    if (!record.remote || !record.remote.mealId) return startRemoteRecord(record.id)
-    const localTask = record[taskKey(type)]
-    const snapshot = await cloudApi.retryTask(record.remote.mealId, type, localTask.id, record.style)
+    if (!record.remote || !record.remote.mealId) return await startRemoteRecord(record.id)
+    const localTask = record.stylizationTask
+    const snapshot = await cloudApi.retryTask(record.remote.mealId, 'stylization', localTask.id, record.style)
     applyRemoteSnapshot(record.id, snapshot)
     return snapshot
   } catch (error) {
     const latest = mealService.getRecordById(record.id)
-    if (latest) {
-      mealService.failTask({ recordId: record.id, taskType: type, taskId: latest[taskKey(type)].id, error: error.message })
+    if (latest && latest.stylizationTask.status === 'processing') {
+      mealService.failTask({
+        recordId: record.id,
+        taskType: 'stylization',
+        taskId: latest.stylizationTask.id,
+        error: error.message
+      })
     }
     throw error
+  } finally {
+    notifyWatchers()
   }
 }
 
-function retryStylization(id) {
-  const record = mealService.retryStylization(id)
-  if (isRemoteMode() && record) runDetached(sendRetry(record, 'stylization'))
-  return record
-}
-
-function retryNutrition(id) {
-  const record = mealService.retryNutrition(id)
-  if (isRemoteMode() && record) runDetached(sendRetry(record, 'nutrition'))
+function retryStylization(id, nextStyle) {
+  if (!canStylize()) return null
+  const record = mealService.retryStylization(id, nextStyle, { isMock: !isRemoteMode() })
+  if (isRemoteMode() && record) runDetached(sendRetry(record))
+  notifyWatchers()
   return record
 }
 
@@ -314,48 +358,41 @@ function syncRemote(record, operation) {
   if (!isRemoteMode() || !record || !record.remote || !record.remote.mealId) return
   runDetached(operation(record.remote.mealId).catch((error) => {
     const latest = mealService.getRecordById(record.id)
-    if (latest) mealService.updateRecord(record.id, { remote: { ...(latest.remote || {}), lastSyncError: error.message } })
+    if (latest) {
+      mealService.updateRecord(record.id, { remote: { ...(latest.remote || {}), lastSyncError: error.message } })
+    }
   }))
 }
 
 function updateNote(id, note) {
-  const record = mealService.updateRecord(id, { note })
-  syncRemote(record, (mealId) => cloudApi.updateMeal(mealId, { note }))
+  const trimmed = String(note || '').slice(0, mealService.MAX_NOTE_LENGTH)
+  const record = mealService.updateRecord(id, { note: trimmed })
+  syncRemote(record, (mealId) => cloudApi.updateMeal(mealId, { note: trimmed }))
   return record
-}
-
-function changePortion(id, itemIndex, portion) {
-  const record = mealService.changePortion(id, itemIndex, portion)
-  syncRemote(record, (mealId) => cloudApi.confirmNutrition(mealId, record.nutrition))
-  return record
-}
-
-function acceptNutritionCandidate(id) {
-  const record = mealService.acceptNutritionCandidate(id)
-  syncRemote(record, (mealId) => cloudApi.confirmNutrition(mealId, record.nutrition))
-  return record
-}
-
-function dismissNutritionCandidate(id) {
-  return mealService.dismissNutritionCandidate(id)
 }
 
 function deleteRecord(id) {
   const record = mealService.deleteRecord(id)
   queueRemoteDeletion(record)
-  runDetached(flushDeleteQueue())
+  if (readDeleteQueue().length) runDetached(flushDeleteQueue())
   return record
 }
 
+function clearAllRecords() {
+  const removed = mealService.clearAllRecords()
+  removed.forEach((record) => queueRemoteDeletion(record))
+  if (readDeleteQueue().length) runDetached(flushDeleteQueue())
+  notifyWatchers()
+  return removed
+}
+
 module.exports = {
-  acceptNutritionCandidate,
-  changePortion,
+  canStylize,
+  clearAllRecords,
   createRecord,
   deleteRecord,
-  dismissNutritionCandidate,
   isRemoteMode,
   refreshPending,
-  retryNutrition,
   retryStylization,
   updateNote,
   watchPending,

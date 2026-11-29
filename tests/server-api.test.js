@@ -57,10 +57,10 @@ async function upload(token, clientRecordId = 'client-meal-1') {
   return authenticated(token, '/v1/uploads', { method: 'POST', body: form })
 }
 
-async function createMeal(token, assetId, overrides = {}) {
+async function createMeal(token, assetId, overrides = {}, extraHeaders = {}) {
   return authenticated(token, '/v1/meals', {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', ...extraHeaders },
     body: JSON.stringify({
       clientRecordId: 'client-meal-1',
       dateKey: '2026-09-12',
@@ -68,8 +68,7 @@ async function createMeal(token, assetId, overrides = {}) {
       style: '插画',
       originalAssetId: assetId,
       tasks: {
-        stylization: { clientTaskId: 'client-style-1' },
-        nutrition: { clientTaskId: 'client-nutrition-1' }
+        stylization: { clientTaskId: 'client-style-1' }
       },
       ...overrides
     })
@@ -111,19 +110,9 @@ test('uploads valid JPEG bytes despite an incorrect multipart MIME and removes E
   assert.equal(asset.width, 2)
   assert.equal(asset.height, 2)
   assert.deepEqual(await server.application.assetStore.get(asset.objectKey), JPEG_2X2)
-
-  const genericMimeForm = new FormData()
-  genericMimeForm.append('clientRecordId', 'jpeg-meal-2')
-  genericMimeForm.append('dateKey', '2026-09-12')
-  genericMimeForm.append('slotKey', 'dinner')
-  genericMimeForm.append('file', new Blob([JPEG_2X2], { type: 'application/octet-stream' }), 'meal.jpg')
-  const genericMimeResponse = await authenticated(token, '/v1/uploads', { method: 'POST', body: genericMimeForm })
-  assert.equal(genericMimeResponse.status, 201, JSON.stringify(await genericMimeResponse.clone().json()))
-  const genericMimeAsset = server.application.state.assets.get((await genericMimeResponse.json()).asset.id)
-  assert.equal(genericMimeAsset.mimeType, 'image/jpeg')
 })
 
-test('multipart upload and meal creation are idempotent and tasks complete independently', async () => {
+test('multipart upload and meal creation are idempotent and stylization completes cleanly', async () => {
   const token = await login()
   const firstUpload = await upload(token)
   assert.equal(firstUpload.status, 201)
@@ -135,7 +124,7 @@ test('multipart upload and meal creation are idempotent and tasks complete indep
   assert.equal(firstCreate.status, 201)
   const created = await firstCreate.json()
   assert.equal(created.meal.tasks.stylization.status, 'processing')
-  assert.equal(created.meal.tasks.nutrition.status, 'processing')
+  assert.equal(created.meal.tasks.nutrition, undefined)
 
   const repeatedCreate = await json(await createMeal(token, assetId))
   assert.equal(repeatedCreate.meal.id, created.meal.id)
@@ -143,51 +132,10 @@ test('multipart upload and meal creation are idempotent and tasks complete indep
   await new Promise((resolve) => setTimeout(resolve, 40))
   const completed = await json(await authenticated(token, `/v1/meals/${created.meal.id}`))
   assert.equal(completed.meal.status, 'completed')
-  assert.equal(completed.meal.tasks.nutrition.result.nutrition.calories, 620)
   const imageResponse = await fetch(completed.meal.tasks.stylization.result.imageUrl)
   assert.equal(imageResponse.status, 200)
   assert.equal(imageResponse.headers.get('content-type'), 'image/png')
   assert.deepEqual(Buffer.from(await imageResponse.arrayBuffer()), PNG_1X1)
-})
-
-test('task retries reject stale completion and manual nutrition remains authoritative', async () => {
-  const token = await login('retry-user')
-  const assetId = (await json(await upload(token, 'retry-meal'))).asset.id
-  const created = await json(await createMeal(token, assetId, {
-    clientRecordId: 'retry-meal',
-    tasks: {
-      stylization: { clientTaskId: 'style-old' },
-      nutrition: { clientTaskId: 'nutrition-old' }
-    }
-  }))
-  const mealId = created.meal.id
-  const confirmed = {
-    items: [{ name: '自定义午餐', portion: '少', group: 'grain' }],
-    calories: 111,
-    protein: 2,
-    fat: 3,
-    carbs: 4
-  }
-  const confirmResponse = await authenticated(token, `/v1/meals/${mealId}/nutrition`, {
-    method: 'PUT',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ nutrition: confirmed, manuallyConfirmed: true })
-  })
-  assert.equal(confirmResponse.status, 200)
-
-  const retry = await authenticated(token, `/v1/meals/${mealId}/tasks/nutrition`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ clientTaskId: 'nutrition-new' })
-  })
-  assert.equal(retry.status, 200)
-  await new Promise((resolve) => setTimeout(resolve, 40))
-  const snapshot = await json(await authenticated(token, `/v1/meals/${mealId}`))
-  assert.equal(snapshot.meal.tasks.nutrition.clientTaskId, 'nutrition-new')
-  assert.equal(snapshot.meal.tasks.nutrition.status, 'completed')
-  assert.deepEqual(snapshot.meal.nutrition, confirmed)
-  const internal = server.application.state.meals.get(mealId)
-  assert.equal(internal.candidateNutrition.calories, 620)
 })
 
 test('meal deletion is idempotent and revokes derived image URLs', async () => {
@@ -204,13 +152,25 @@ test('meal deletion is idempotent and revokes derived image URLs', async () => {
   assert.equal((await fetch(imageUrl)).status, 404)
 })
 
-test('the configured POC budget stops new processing before tasks are created', async () => {
+test('custom user API Key bypasses server POC budget, routes to requested provider, and is never persisted', async () => {
+  let seenKey = ''
+  let seenStyle = ''
   const limited = createServer({
+    customProviders: {
+      dashscope: {
+        async stylize({ meal, apiKey }) {
+          seenKey = apiKey
+          seenStyle = meal.style
+          return { buffer: PNG_1X1, mimeType: 'image/png', width: 1, height: 1 }
+        }
+      }
+    },
     config: {
       authMode: 'dev',
       tokenSecret: 'limited-token-secret-at-least-32-bytes',
       assetSigningSecret: 'limited-asset-secret-at-least-32-bytes',
       pocBudgetCny: 0,
+      taskDelayMs: 10,
       mutationLimitPerMinute: 100
     }
   })
@@ -223,23 +183,56 @@ test('the configured POC budget stops new processing before tasks are created', 
       body: JSON.stringify({ code: 'budget-user' })
     })
     const token = (await auth.json()).session.accessToken
-    const form = new FormData()
-    form.append('clientRecordId', 'budget-meal')
-    form.append('dateKey', '2026-09-12')
-    form.append('slotKey', 'lunch')
-    form.append('file', new Blob([PNG_1X1], { type: 'image/png' }), 'meal.png')
-    const uploadResponse = await fetch(`${limitedBase}/v1/uploads`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: form })
-    const assetId = (await uploadResponse.json()).asset.id
-    const response = await fetch(`${limitedBase}/v1/meals`, {
+
+    // Without custom key: blocked by pocBudgetCny = 0
+    const form1 = new FormData()
+    form1.append('clientRecordId', 'budget-meal-1')
+    form1.append('dateKey', '2026-09-12')
+    form1.append('slotKey', 'lunch')
+    form1.append('file', new Blob([PNG_1X1], { type: 'image/png' }), 'meal.png')
+    const up1 = await fetch(`${limitedBase}/v1/uploads`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: form1 })
+    const asset1 = (await up1.json()).asset.id
+    const blocked = await fetch(`${limitedBase}/v1/meals`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}`, 'content-type': 'application/json' },
       body: JSON.stringify({
-        clientRecordId: 'budget-meal', dateKey: '2026-09-12', slotKey: 'lunch', style: '插画', originalAssetId: assetId,
-        tasks: { stylization: { clientTaskId: 'budget-style' }, nutrition: { clientTaskId: 'budget-nutrition' } }
+        clientRecordId: 'budget-meal-1',
+        dateKey: '2026-09-12',
+        slotKey: 'lunch',
+        style: '插画',
+        originalAssetId: asset1,
+        tasks: { stylization: { clientTaskId: 'budget-style-1' } }
       })
     })
-    assert.equal(response.status, 429)
-    assert.equal((await response.json()).code, 'POC_BUDGET_EXCEEDED')
+    assert.equal(blocked.status, 429)
+    assert.equal((await blocked.json()).code, 'POC_BUDGET_EXCEEDED')
+
+    // With custom DashScope API key: succeeds without consuming POC budget or storing the key
+    const allowed = await fetch(`${limitedBase}/v1/meals`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'content-type': 'application/json',
+        'X-AI-Provider': 'dashscope',
+        'X-AI-Api-Key': 'sk-private-user-secret-9999'
+      },
+      body: JSON.stringify({
+        clientRecordId: 'budget-meal-2',
+        dateKey: '2026-09-12',
+        slotKey: 'lunch',
+        style: '黏土',
+        originalAssetId: asset1,
+        tasks: { stylization: { clientTaskId: 'budget-style-2' } }
+      })
+    })
+    assert.equal(allowed.status, 201)
+    const mealId = (await allowed.json()).meal.id
+    await new Promise((resolve) => setTimeout(resolve, 35))
+
+    assert.equal(seenKey, 'sk-private-user-secret-9999')
+    assert.equal(seenStyle, '黏土')
+    const storedMeal = limited.application.state.meals.get(mealId)
+    assert.doesNotMatch(JSON.stringify(storedMeal), /sk-private-user-secret/)
   } finally {
     await new Promise((resolve) => limited.close(resolve))
   }

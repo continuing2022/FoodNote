@@ -4,6 +4,8 @@ const processingService = require('../../services/processing-service')
 const { fromDateKey, toDateKey } = require('../../utils/date')
 const { getNavigationMetrics } = require('../../utils/navigation')
 
+const WEEKDAY_HEADERS = ['日', '一', '二', '三', '四', '五', '六']
+
 const SLOT_PRESENTATION = {
   breakfast: { icon: '☀', accent: 'sunrise' },
   lunch: { icon: '♨', accent: 'lunch' },
@@ -31,6 +33,35 @@ function monthLabel(monthKey) {
   return `${date.getFullYear()}年${date.getMonth() + 1}月`
 }
 
+function buildMonthGrid(monthKey, todayKey, selectedDateKey, recordedSet, highlightSelected) {
+  const [year, month] = monthKey.split('-').map(Number)
+  const firstDay = new Date(year, month - 1, 1)
+  const leadingBlanks = firstDay.getDay()
+  const totalDays = new Date(year, month, 0).getDate()
+  const cells = []
+
+  for (let i = 0; i < leadingBlanks; i += 1) {
+    cells.push({ key: `blank-${i}`, empty: true })
+  }
+
+  for (let day = 1; day <= totalDays; day += 1) {
+    const dayStr = String(day).padStart(2, '0')
+    const dateKey = `${monthKey}-${dayStr}`
+    cells.push({
+      key: dateKey,
+      empty: false,
+      day,
+      dateKey,
+      hasRecords: recordedSet.has(dateKey),
+      isToday: dateKey === todayKey,
+      isSelected: Boolean(highlightSelected && dateKey === selectedDateKey),
+      isFuture: dateKey > todayKey
+    })
+  }
+
+  return cells
+}
+
 function dayPresentation(dateKey) {
   const date = fromDateKey(dateKey)
   const weekdays = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六']
@@ -38,7 +69,7 @@ function dayPresentation(dateKey) {
 }
 
 function memoryNote(recordedMeals) {
-  if (recordedMeals >= 4) return '今天的食光已好好收藏♡'
+  if (recordedMeals >= 4) return '这一天的食光已好好收藏♡'
   if (recordedMeals === 3) return '认真吃饭，认真生活'
   if (recordedMeals === 2) return '生活藏在一餐一饭里♡'
   return '这一餐，也值得被记住♡'
@@ -48,11 +79,11 @@ function decorateSlot(slot) {
   return {
     ...slot,
     ...SLOT_PRESENTATION[slot.key],
-    imageSource: slot.record ? (slot.record.imagePath || slot.record.stylizedImage) : ''
+    imageSource: slot.record ? (slot.record.stylizedImage || slot.record.imagePath) : ''
   }
 }
 
-function calendarDay(dateKey) {
+function calendarDay(dateKey, highlightedDateKey) {
   const slots = mealService.getSlots(dateKey).map(decorateSlot)
   const recordedMeals = slots.filter((slot) => Boolean(slot.record)).length
   return {
@@ -61,6 +92,7 @@ function calendarDay(dateKey) {
     slots,
     recordedMeals,
     hasRecords: recordedMeals > 0,
+    isSelected: dateKey === highlightedDateKey,
     note: memoryNote(recordedMeals)
   }
 }
@@ -71,6 +103,10 @@ Page({
     navigationBarHeight: 44,
     navigationTotalHeight: 64,
     navigationRightInset: 109,
+    weekdayHeaders: WEEKDAY_HEADERS,
+    showMonthGrid: true,
+    monthCells: [],
+    monthRecordedDays: 0,
     todayKey: '',
     currentMonthKey: '',
     selectedDateKey: '',
@@ -120,15 +156,19 @@ Page({
     const selectedDateKey = this.selectedDateKey && this.selectedDateKey <= todayKey ? this.selectedDateKey : todayKey
 
     mealService.finishPendingRecords()
-    const dateKeys = mealService.getDatesWithRecords()
+    const monthRecordedDates = mealService.getDatesWithRecords()
       .filter((dateKey) => dateKey <= todayKey && monthKeyFrom(dateKey) === selectedMonthKey)
+    const recordedSet = new Set(monthRecordedDates)
+    const dateKeys = monthRecordedDates.slice()
 
     if (this.includeSelectedDate && monthKeyFrom(selectedDateKey) === selectedMonthKey && !dateKeys.includes(selectedDateKey)) {
       dateKeys.push(selectedDateKey)
     }
 
     dateKeys.sort().reverse()
-    const days = dateKeys.map(calendarDay)
+    const highlightedKey = this.includeSelectedDate ? selectedDateKey : ''
+    const days = dateKeys.map((dateKey) => calendarDay(dateKey, highlightedKey))
+    const monthCells = buildMonthGrid(selectedMonthKey, todayKey, selectedDateKey, recordedSet, this.includeSelectedDate)
 
     this.selectedDateKey = selectedDateKey
     this.selectedMonthKey = selectedMonthKey
@@ -139,9 +179,24 @@ Page({
       selectedMonthKey,
       monthLabel: monthLabel(selectedMonthKey),
       canGoNextMonth: selectedMonthKey < currentMonthKey,
+      monthCells,
+      monthRecordedDays: recordedSet.size,
       days,
       showEmptyState: days.length === 0
     })
+  },
+
+  toggleMonthGrid() {
+    this.setData({ showMonthGrid: !this.data.showMonthGrid })
+  },
+
+  selectGridDay(event) {
+    const { dateKey, future } = event.currentTarget.dataset
+    if (!dateKey || future) return
+    this.selectedDateKey = dateKey
+    this.selectedMonthKey = monthKeyFrom(dateKey)
+    this.includeSelectedDate = true
+    this.refresh()
   },
 
   setMonth(monthKey) {
@@ -201,8 +256,10 @@ Page({
       this.selectedMonthKey = monthKeyFrom(dateKey)
       this.includeSelectedDate = true
       this.refresh()
-      wx.showToast({ title: '补记成功，正在生成', icon: 'none' })
-      setTimeout(() => this.refresh(), 1500)
+      wx.showToast({
+        title: processingService.canStylize() ? '补记成功，正在生成' : '补记成功，原图已保存',
+        icon: 'none'
+      })
     } catch (error) {
       if (savedImage) await imageStorage.removeSavedFile(savedImage.imagePath, savedImage.imageManaged)
       wx.showToast({ title: '照片保存失败，请重试', icon: 'none' })

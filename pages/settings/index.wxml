@@ -55,7 +55,72 @@
       </view>
     </view>
 
-    <view class="hint">新记录会使用这套风格，旧记录不会自动改变。</view>
+    <view class="hint">
+      {{canStylize ? '新记录默认使用这套风格；在首页或详情页也可以随时单餐切换。' : '未配置生图密钥时默认直接保存高清原图；在下方填入密钥后自动启用所选风格。'}}
+    </view>
+  </view>
+
+  <view class="section ai-section">
+    <view class="section-heading">
+      <view class="section-title">AI 画风密钥</view>
+      <view class="ai-mode-badge {{aiConfig.enabled ? 'is-enabled' : ''}}">
+        {{aiConfig.enabled ? '已启用 · ' + aiConfig.providerShortLabel : '选填 · 默认存原图'}}
+      </view>
+    </view>
+
+    <view class="ai-card">
+      <view class="provider-tabs" aria-role="tablist" aria-label="选择生图服务商">
+        <view
+          wx:for="{{providers}}"
+          wx:key="key"
+          class="provider-pill {{aiConfig.provider === item.key ? 'active' : ''}} tap-target"
+          hover-class="tap-soft"
+          data-provider="{{item.key}}"
+          bindtap="chooseProvider"
+          aria-role="tab"
+          aria-selected="{{aiConfig.provider === item.key}}"
+        >
+          <view class="provider-pill-name">{{item.shortLabel}}</view>
+          <view class="provider-pill-model">{{item.modelLabel}}</view>
+        </view>
+      </view>
+
+      <view wx:if="{{aiConfig.enabled && !editingApiKey}}" class="saved-key-box">
+        <view class="saved-key-info">
+          <view class="saved-key-label">本机已保存 {{aiConfig.providerLabel}} 密钥</view>
+          <view class="saved-key-mask">{{aiConfig.maskedKey}}</view>
+        </view>
+        <view class="saved-key-actions">
+          <view class="key-btn key-btn-ghost tap-target" hover-class="tap-soft" bindtap="startEditApiKey" aria-role="button">更换</view>
+          <view class="key-btn key-btn-danger tap-target" hover-class="tap-soft" bindtap="confirmClearApiKey" aria-role="button">清除</view>
+        </view>
+      </view>
+
+      <view wx:else class="key-editor">
+        <view class="key-input-row">
+          <view class="key-input-shell">
+            <input
+              class="key-input"
+              type="text"
+              value="{{apiKeyDraft}}"
+              maxlength="256"
+              placeholder="{{selectedProviderMeta.placeholder}}"
+              placeholder-style="color: #AAA5A0; font-size: 26rpx;"
+              bindinput="onApiKeyInput"
+              aria-label="输入生图 API Key"
+            />
+          </view>
+          <view class="paste-pill tap-target" hover-class="tap-soft" bindtap="pasteFromClipboard" aria-role="button">粘贴</view>
+        </view>
+        <view class="provider-guide">{{selectedProviderMeta.guide}}</view>
+        <view class="key-editor-actions">
+          <view wx:if="{{editingApiKey && aiConfig.enabled}}" class="key-btn key-btn-ghost tap-target" hover-class="tap-soft" bindtap="cancelEditApiKey" aria-role="button">取消</view>
+          <view class="key-btn key-btn-primary tap-target" hover-class="tap-soft" bindtap="saveApiKey" aria-role="button">保存密钥并开启生图</view>
+        </view>
+      </view>
+    </view>
+
+    <view class="hint">不填密钥时直接使用原始照片记录三餐；密钥仅保存在当前手机本地，不会写入云端数据库。</view>
   </view>
 
   <view class="section privacy-section">
@@ -73,24 +138,36 @@
         <view class="row-icon row-lock" aria-hidden="true"><image class="ui-icon" src="/assets/icons/lock.svg" mode="aspectFit" /></view>
         <view class="row-copy">
           <view class="row-title">默认私密，专属于你</view>
-          <view class="row-description">不会读取你的头像、昵称或手机号。</view>
+          <view class="row-description">不会读取你的头像、昵称或手机号；上传生图时自动剥离拍摄定位信息。</view>
         </view>
       </view>
 
       <view class="privacy-row">
         <view class="row-icon row-storage" aria-hidden="true"><image class="ui-icon" src="/assets/icons/storage.svg" mode="aspectFit" /></view>
         <view class="row-copy">
-          <view class="row-title">保存在本机</view>
-          <view class="row-description">记录与照片保存在微信小程序的本地空间。</view>
+          <view class="row-title">{{aiConfig.enabled ? '本机存储 + 自定义 AI 画风' : '本机原图直存模式'}}</view>
+          <view class="row-description">
+            {{aiConfig.enabled ? '已收藏 ' + summary.totalMeals + ' 餐 · ' + summary.totalDays + ' 天回忆；删除时同步清理云端生成图。' : '已收藏 ' + summary.totalMeals + ' 餐 · ' + summary.totalDays + ' 天回忆；照片与小记均保存在本机空间。'}}
+          </view>
         </view>
       </view>
 
-      <view class="privacy-row">
-        <view class="row-icon row-manage" aria-hidden="true"><image class="ui-icon" src="/assets/icons/manage.svg" mode="aspectFit" /></view>
+      <view class="privacy-row action-row tap-target" hover-class="tap-soft" bindtap="exportDiarySummary" aria-role="button" aria-label="复制食光日记文字备份">
+        <view class="row-icon row-manage" aria-hidden="true"><image class="ui-icon" src="/assets/icons/edit-note.svg" mode="aspectFit" /></view>
         <view class="row-copy">
-          <view class="row-title">数据管理</view>
-          <view class="row-description">可在详情页逐条删除；暂不支持导出或一键清空。</view>
+          <view class="row-title">复制食光文字备份</view>
+          <view class="row-description">导出日期、餐次与小记摘要到剪贴板，方便换机留存。</view>
         </view>
+        <image class="ui-icon row-arrow" src="/assets/icons/chevron-right.svg" mode="aspectFit" aria-hidden="true" />
+      </view>
+
+      <view class="privacy-row action-row tap-target" hover-class="tap-soft" bindtap="confirmClearAll" aria-role="button" aria-label="清空全部食光记录">
+        <view class="row-icon row-manage" aria-hidden="true"><image class="ui-icon" src="/assets/icons/delete.svg" mode="aspectFit" /></view>
+        <view class="row-copy">
+          <view class="row-title danger-title">清空全部记录</view>
+          <view class="row-description">一键清理本机所有餐食记录、照片与关联风格图。</view>
+        </view>
+        <image class="ui-icon row-arrow" src="/assets/icons/chevron-right.svg" mode="aspectFit" aria-hidden="true" />
       </view>
     </view>
   </view>

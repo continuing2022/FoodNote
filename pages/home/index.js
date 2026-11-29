@@ -34,25 +34,25 @@ function decorateSlot(slot) {
   const presentation = SLOT_PRESENTATION[slot.key]
   if (!slot.record) return { ...slot, ...presentation }
   const { record } = slot
-  return {
-    ...slot,
-    ...presentation,
-    imageSource: record.stylizedImage || record.imagePath,
-    statusLines: [
+  const hasStylized = record.stylizationTask.status === 'completed' && Boolean(record.stylizedImage)
+  const isOriginalOnly = record.stylizationTask.status === 'skipped'
+  const statusLines = isOriginalOnly
+    ? [{ text: '原始照片已收藏', state: 'saved' }]
+    : [
       taskLine(
         record.stylizationTask,
         `${record.style}风格回忆`,
         '正在生成风格回忆',
-        '风格回忆生成失败'
+        '风格图未生成 · 已保留原图'
       ),
-      { text: '照片已保存', state: 'saved' },
-      taskLine(
-        record.nutritionTask,
-        '营养估算已生成',
-        '正在生成营养估算',
-        '营养估算失败，可重试'
-      )
+      { text: '原始照片已保存', state: 'saved' }
     ]
+  return {
+    ...slot,
+    ...presentation,
+    hasStylized,
+    imageSource: hasStylized ? record.stylizedImage : record.imagePath,
+    statusLines
   }
 }
 
@@ -67,9 +67,12 @@ Page({
     dateTitle: '',
     weekdayLabel: '',
     greeting: '',
+    currentStyle: '插画',
+    canStylize: false,
     slots: [],
+    recordedCount: 0,
     hasRecords: false,
-    yesterdayInsight: null
+    yesterdayRecap: null
   },
 
   onLoad() {
@@ -107,13 +110,18 @@ Page({
     const todayKey = toDateKey(now)
     mealService.finishPendingRecords()
     const slots = mealService.getSlots(todayKey).map(decorateSlot)
+    const recordedCount = slots.filter((slot) => Boolean(slot.record)).length
+    const yesterdayRecap = mealService.getDayRecap(yesterdayKey())
     this.setData({
       todayKey,
       dateLabel: displayDate(todayKey),
       ...todayPresentation(now),
+      currentStyle: mealService.getStylePreference(),
+      canStylize: processingService.canStylize(),
       slots,
-      hasRecords: slots.some((slot) => Boolean(slot.record)),
-      yesterdayInsight: mealService.getDayInsight(yesterdayKey())
+      recordedCount,
+      hasRecords: recordedCount > 0,
+      yesterdayRecap: yesterdayRecap.recordedMeals ? yesterdayRecap : null
     })
   },
 
@@ -125,6 +133,50 @@ Page({
     wx.navigateTo({
       url: `/pages/recap/index?dateKey=${recapDateKey}&automatic=1`,
       fail: () => { this.openingAutomaticRecap = false }
+    })
+  },
+
+  guideConfigureApiKey() {
+    wx.showModal({
+      title: '开启 AI 画风转换',
+      content: '当前未配置生图密钥，默认直接保存高清原图。前往「设置」填入阿里千问或腾讯混元 API Key 后，即可自动生成插画、黏土或漫画风回忆。',
+      confirmText: '去设置',
+      confirmColor: '#EF625E',
+      success: (res) => {
+        if (res.confirm) wx.navigateTo({ url: '/pages/settings/index' })
+      }
+    })
+  },
+
+  switchQuickStyle() {
+    if (!processingService.canStylize()) {
+      wx.showActionSheet({
+        itemList: ['去设置配置 API Key（开启 AI 画风）', '预设：插画风格', '预设：黏土风格', '预设：漫画风格'],
+        success: (result) => {
+          if (result.tapIndex === 0) {
+            wx.navigateTo({ url: '/pages/settings/index' })
+            return
+          }
+          const chosen = mealService.STYLE_OPTIONS[result.tapIndex - 1]
+          if (!chosen) return
+          mealService.setStylePreference(chosen)
+          this.setData({ currentStyle: chosen })
+          wx.showToast({ title: `已预设${chosen}风，配 Key 后生效`, icon: 'none' })
+        }
+      })
+      return
+    }
+    const styles = mealService.STYLE_OPTIONS
+    const current = mealService.getStylePreference()
+    wx.showActionSheet({
+      itemList: styles.map((name) => (name === current ? `${name}风格（当前默认）` : `${name}风格`)),
+      success: (result) => {
+        const chosen = styles[result.tapIndex]
+        if (!chosen) return
+        mealService.setStylePreference(chosen)
+        this.setData({ currentStyle: chosen })
+        wx.showToast({ title: `新记录将用${chosen}风格`, icon: 'none' })
+      }
     })
   },
 
@@ -148,17 +200,49 @@ Page({
 
   showRecordActions(event) {
     const { slot } = event.currentTarget.dataset
+    const canStylize = processingService.canStylize()
+    const styleActionLabel = canStylize
+      ? (slot.record.stylizationTask.status === 'skipped' ? '生成 AI 风格图' : '换个风格重绘')
+      : '开启 AI 画风（去设置）'
     wx.showActionSheet({
-      itemList: ['查看详情', '替换照片'],
+      itemList: ['查看详情', styleActionLabel, '替换照片'],
       success: (result) => {
         if (result.tapIndex === 0) this.openRecord(slot.record.id)
-        if (result.tapIndex === 1) this.promptChooseSource(slot)
+        if (result.tapIndex === 1) {
+          if (!canStylize) return this.guideConfigureApiKey()
+          this.promptRetryWithStyle(slot.record)
+        }
+        if (result.tapIndex === 2) this.promptChooseSource(slot)
+      }
+    })
+  },
+
+  promptRetryWithStyle(record) {
+    if (!record) return
+    if (!processingService.canStylize()) {
+      this.guideConfigureApiKey()
+      return
+    }
+    const styles = mealService.STYLE_OPTIONS
+    wx.showActionSheet({
+      itemList: styles.map((name) => (
+        name === record.style && record.stylizationTask.status === 'completed'
+          ? `${name}风格（重绘当前）`
+          : `生成${name}风格`
+      )),
+      success: (result) => {
+        const chosen = styles[result.tapIndex]
+        if (!chosen) return
+        processingService.retryStylization(record.id, chosen)
+        this.refresh()
+        wx.showToast({ title: `正在生成${chosen}风格`, icon: 'none' })
       }
     })
   },
 
   async saveImage(slot, tempFilePath) {
     const existing = slot.record
+    const preservedNote = existing && existing.note ? existing.note : ''
     const create = async () => {
       wx.showLoading({ title: '正在保存', mask: true })
       let savedImage = null
@@ -167,12 +251,16 @@ Page({
         const result = processingService.createRecord({
           dateKey: this.data.todayKey,
           slotKey: slot.key,
+          style: this.data.currentStyle,
+          note: preservedNote,
           ...savedImage
         })
         await imageStorage.removeRecordFiles(result.replacedRecord)
         this.refresh()
-        wx.showToast({ title: '已保存，正在生成', icon: 'none' })
-        setTimeout(() => this.refresh(), 1500)
+        const toastTitle = processingService.canStylize()
+          ? `已保存，正在生成${result.record.style}风`
+          : '原始照片已保存'
+        wx.showToast({ title: toastTitle, icon: 'none' })
       } catch (error) {
         if (savedImage) await imageStorage.removeSavedFile(savedImage.imagePath, savedImage.imageManaged)
         wx.showToast({ title: '照片保存失败，请重试', icon: 'none' })
@@ -181,10 +269,14 @@ Page({
       }
     }
     if (!existing) return create()
+    const willStylize = processingService.canStylize()
     wx.showModal({
       title: `替换${slot.label}`,
-      content: '替换后将删除原照片、风格图、营养估算和备注。',
+      content: preservedNote
+        ? (willStylize ? '替换后将用新照片重新生成风格图，你已写的小记会保留。' : '替换后将更新这餐的照片，你已写的小记会保留。')
+        : (willStylize ? '替换后将删除原照片与风格图，并用新照片重新生成。' : '替换后将删除原照片并保存新照片。'),
       confirmText: '确认替换',
+      confirmColor: '#EF625E',
       success: (result) => result.confirm && create()
     })
   },
@@ -199,5 +291,10 @@ Page({
 
   openYesterdayRecap() {
     wx.navigateTo({ url: `/pages/recap/index?dateKey=${yesterdayKey()}` })
+  },
+
+  openTodayRecap() {
+    if (!this.data.hasRecords) return
+    wx.navigateTo({ url: `/pages/recap/index?dateKey=${this.data.todayKey}` })
   }
 })

@@ -91,9 +91,8 @@ function createHunyuanProvider(config, dependencies = {}) {
   const local = createLocalProvider()
   return {
     name: 'hunyuan',
-    capabilities: { stylization: 'hunyuan', nutrition: 'local-poc', moderation: 'local-poc' },
+    capabilities: { stylization: 'hunyuan', moderation: 'local-poc' },
     moderateImage: local.moderateImage,
-    analyzeNutrition: local.analyzeNutrition,
     async stylize({ meal, originalAsset, task = {}, onSubmitted = async () => {}, isCurrent = () => true }) {
       let stage = 'validate'
       let upstreamRequestId

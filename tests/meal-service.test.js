@@ -4,7 +4,8 @@ const { beforeEach, test } = require('node:test')
 const storage = new Map()
 global.wx = {
   getStorageSync(key) { return storage.get(key) },
-  setStorageSync(key, value) { storage.set(key, JSON.parse(JSON.stringify(value))) }
+  setStorageSync(key, value) { storage.set(key, JSON.parse(JSON.stringify(value))) },
+  removeStorageSync(key) { storage.delete(key) }
 }
 
 const mealService = require('../services/meal-service')
@@ -12,7 +13,7 @@ const { LEGACY_STORAGE_KEY, MOCK_DELAY_MS, STORAGE_KEY } = mealService._test
 
 beforeEach(() => storage.clear())
 
-test('migrates v1 records without losing user data', () => {
+test('migrates v1 records without losing user data and strips legacy nutrition fields', () => {
   storage.set(LEGACY_STORAGE_KEY, {
     records: [{
       id: 'legacy-meal',
@@ -22,10 +23,8 @@ test('migrates v1 records without losing user data', () => {
       createdAt: 100,
       note: '旧记录',
       stylizationStatus: 'completed',
-      nutritionStatus: 'completed',
-      stylizedImage: 'wxfile://tmp/photo.jpg',
-      nutrition: { items: [{ name: '米饭', portion: '标准', group: 'grain' }], calories: 200, protein: 4, fat: 1, carbs: 45 },
-      manuallyConfirmed: true
+      stylizedImage: 'wxfile://tmp/stylized.jpg',
+      nutrition: { calories: 200 }
     }],
     stylePreference: '漫画'
   })
@@ -33,9 +32,25 @@ test('migrates v1 records without losing user data', () => {
   const record = mealService.getRecordById('legacy-meal')
   assert.equal(record.note, '旧记录')
   assert.equal(record.stylizationTask.status, 'completed')
-  assert.equal(record.nutritionTask.status, 'completed')
-  assert.equal(record.nutrition.baseTotals.calories, 200)
+  assert.equal(record.stylizedImage, 'wxfile://tmp/stylized.jpg')
+  assert.equal('nutrition' in record, false)
   assert.equal(storage.get(STORAGE_KEY).schemaVersion, 2)
+})
+
+test('skipStylization creates an original-photo record without pending mock tasks', () => {
+  const { record } = mealService.createRecord({
+    dateKey: '2026-09-09',
+    slotKey: 'breakfast',
+    imagePath: 'wxfile://saved/original.jpg',
+    imageManaged: true,
+    skipStylization: true
+  })
+  assert.equal(record.stylizationTask.status, 'skipped')
+  assert.equal(record.isMock, false)
+  assert.equal(record.stylizedImage, '')
+
+  mealService.finishPendingRecords(record.createdAt + MOCK_DELAY_MS * 10)
+  assert.equal(mealService.getRecordById(record.id).stylizationTask.status, 'skipped')
 })
 
 test('rejects stale task results after a retry', () => {
@@ -60,9 +75,9 @@ test('deleted and replaced records cannot receive late results', () => {
   assert.equal(second.replacedRecord.id, first.id)
   assert.equal(mealService.applyTaskResult({
     recordId: first.id,
-    taskType: 'nutrition',
-    taskId: first.nutritionTask.id,
-    result: { items: [], calories: 999, protein: 0, fat: 0, carbs: 0 }
+    taskType: 'stylization',
+    taskId: first.stylizationTask.id,
+    result: { imagePath: 'late-first' }
   }), false)
 
   mealService.deleteRecord(second.record.id)
@@ -74,67 +89,19 @@ test('deleted and replaced records cannot receive late results', () => {
   }), false)
 })
 
-test('a new nutrition result does not overwrite a manual confirmation', () => {
-  const { record } = mealService.createRecord({ dateKey: '2026-09-09', slotKey: 'dinner', imagePath: 'saved-a' })
-  mealService.finishPendingRecords(record.nutritionTask.startedAt + MOCK_DELAY_MS)
-  const confirmed = mealService.changePortion(record.id, 0, '多')
-  const confirmedCalories = confirmed.nutrition.calories
-  const retried = mealService.retryNutrition(record.id)
-
-  mealService.applyTaskResult({
-    recordId: record.id,
-    taskType: 'nutrition',
-    taskId: retried.nutritionTask.id,
-    result: { items: [{ name: '新识别菜品', portion: '标准', group: 'vegetable' }], calories: 123, protein: 3, fat: 2, carbs: 20 }
-  })
-
-  const protectedRecord = mealService.getRecordById(record.id)
-  assert.equal(protectedRecord.nutrition.calories, confirmedCalories)
-  assert.equal(protectedRecord.nutritionCandidate.calories, 123)
-  assert.equal(protectedRecord.manuallyConfirmed, true)
-
-  const accepted = mealService.acceptNutritionCandidate(record.id)
-  assert.equal(accepted.nutrition.calories, 123)
-  assert.equal(accepted.nutritionCandidate, null)
-})
-
-test('portion changes deterministically recalculate totals', () => {
-  const { record } = mealService.createRecord({ dateKey: '2026-09-09', slotKey: 'breakfast', imagePath: 'saved-a' })
-  mealService.finishPendingRecords(record.nutritionTask.startedAt + MOCK_DELAY_MS)
-  const more = mealService.changePortion(record.id, 0, '多')
-  const standardAgain = mealService.changePortion(record.id, 0, '标准')
-
-  assert.ok(more.nutrition.calories > standardAgain.nutrition.calories)
-  assert.equal(standardAgain.nutrition.calories, standardAgain.nutrition.baseTotals.calories)
-  assert.equal(standardAgain.manuallyConfirmed, true)
-})
-
-test('daily guidance stays silent until nutrition is explicitly confirmed', () => {
-  const { record } = mealService.createRecord({ dateKey: '2026-09-09', slotKey: 'lateNight', imagePath: 'saved-a' })
-  mealService.finishPendingRecords(record.nutritionTask.startedAt + MOCK_DELAY_MS)
-  assert.deepEqual(mealService.getDayInsight('2026-09-09').suggestions, [])
-
-  mealService.changePortion(record.id, 0, '标准')
-  assert.ok(mealService.getDayInsight('2026-09-09').suggestions.length > 0)
-})
-
-test('daily recap aggregates available estimates and reports confirmation coverage', () => {
-  const breakfast = mealService.createRecord({ dateKey: '2026-09-08', slotKey: 'breakfast', imagePath: 'saved-a' }).record
-  const lunch = mealService.createRecord({ dateKey: '2026-09-08', slotKey: 'lunch', imagePath: 'saved-b' }).record
-  mealService.finishPendingRecords(Math.max(breakfast.createdAt, lunch.createdAt) + MOCK_DELAY_MS)
-  mealService.changePortion(breakfast.id, 0, '标准')
+test('daily recap returns recorded meals cleanly without calorie estimates', () => {
+  mealService.createRecord({ dateKey: '2026-09-08', slotKey: 'breakfast', imagePath: 'saved-a', skipStylization: true })
+  mealService.createRecord({ dateKey: '2026-09-08', slotKey: 'lunch', imagePath: 'saved-b', skipStylization: true })
 
   const recap = mealService.getDayRecap('2026-09-08')
   assert.equal(recap.recordedMeals, 2)
-  assert.equal(recap.analyzedMeals, 2)
-  assert.equal(recap.confirmedMeals, 1)
-  assert.equal(recap.totals.calories, 1030)
-  assert.ok(recap.suggestions.length > 0)
+  assert.equal(recap.records.length, 2)
+  assert.equal('totals' in recap, false)
 })
 
 test('automatic recap appears once per opening date and only when yesterday has records', () => {
   assert.equal(mealService.shouldShowAutomaticRecap('2026-09-09', '2026-09-08'), false)
-  mealService.createRecord({ dateKey: '2026-09-08', slotKey: 'dinner', imagePath: 'saved-a' })
+  mealService.createRecord({ dateKey: '2026-09-08', slotKey: 'dinner', imagePath: 'saved-a', skipStylization: true })
   assert.equal(mealService.shouldShowAutomaticRecap('2026-09-09', '2026-09-08'), true)
 
   mealService.markAutomaticRecapShown('2026-09-09')
@@ -153,4 +120,46 @@ test('persists selected images and only removes managed files', async () => {
   await imageStorage.removeSavedFile('temporary-photo', false)
   await imageStorage.removeSavedFile(saved.imagePath, true)
   assert.deepEqual(removed, ['saved:temporary-photo'])
+})
+
+test('replacing a meal preserves an existing note by default and supports per-meal style and style-switching retry', () => {
+  const first = mealService.createRecord({
+    dateKey: '2026-09-12',
+    slotKey: 'lunch',
+    imagePath: 'photo-1',
+    style: '黏土'
+  }).record
+  assert.equal(first.style, '黏土')
+  mealService.updateRecord(first.id, { note: '和朋友在街角吃的意面' })
+
+  const replaced = mealService.createRecord({
+    dateKey: '2026-09-12',
+    slotKey: 'lunch',
+    imagePath: 'photo-2'
+  })
+  assert.equal(replaced.record.note, '和朋友在街角吃的意面')
+
+  const switched = mealService.retryStylization(replaced.record.id, '漫画')
+  assert.equal(switched.style, '漫画')
+})
+
+test('storage summary, export text, and clearAllRecords work consistently', () => {
+  const b = mealService.createRecord({ dateKey: '2026-09-12', slotKey: 'breakfast', imagePath: 'p1', skipStylization: true }).record
+  mealService.createRecord({ dateKey: '2026-09-13', slotKey: 'dinner', imagePath: 'p2', skipStylization: true })
+  mealService.updateRecord(b.id, { note: '热豆浆配油条' })
+
+  const summary = mealService.getStorageSummary()
+  assert.equal(summary.totalMeals, 2)
+  assert.equal(summary.totalDays, 2)
+  assert.equal(summary.noteCount, 1)
+
+  const exported = mealService.formatExportText()
+  assert.match(exported, /2026-09-13/)
+  assert.match(exported, /原始照片/)
+  assert.match(exported, /热豆浆配油条/)
+  assert.doesNotMatch(exported, /kcal/)
+
+  const removed = mealService.clearAllRecords()
+  assert.equal(removed.length, 2)
+  assert.equal(mealService.getAllRecords().length, 0)
 })
