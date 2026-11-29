@@ -191,6 +191,7 @@ test('all six page controllers execute user flows without runtime errors', async
     const home = loadPage('pages/home/index.js')
     home.onLoad()
     home.onShow()
+    assert.equal(home.data.tabEntering, false)
     assert.equal(home.data.yesterdayRecap.recordedMeals, 1)
     nextActionTapIndex = 1 // '黏土'
     home.switchQuickStyle()
@@ -257,6 +258,7 @@ test('all six page controllers execute user flows without runtime errors', async
     const calendar = loadPage('pages/calendar/index.js')
     calendar.onLoad({})
     calendar.onShow()
+    assert.equal(calendar.data.tabEntering, true)
     assert.ok(calendar.data.monthCells.length >= 28)
     calendar.selectGridDay({ currentTarget: { dataset: { dateKey: tKey, future: false } } })
     assert.ok(calendar.data.days.some((d) => d.dateKey === tKey))
@@ -295,6 +297,7 @@ test('all six page controllers execute user flows without runtime errors', async
     const discover = loadPage('pages/discover/index.js')
     discover.onLoad()
     discover.onShow()
+    assert.equal(discover.data.tabEntering, true)
     assert.equal(discover.data.insights.totalMeals, 2)
     assert.ok(discover.data.insights.stamps.find((stamp) => stamp.key === 'chef').unlocked)
     assert.equal(discover.data.filteredGallery.length, 2)
@@ -306,7 +309,9 @@ test('all six page controllers execute user flows without runtime errors', async
     discover.switchGalleryFilter({ currentTarget: { dataset: { filter: 'favorite' } } })
     assert.equal(discover.data.filteredGallery.length, 0)
     mealService.toggleFavorite(replacementId)
+    discover.onHide()
     discover.onShow()
+    assert.equal(discover.data.tabEntering, false)
     assert.equal(discover.data.filteredGallery.length, 1)
     discover.openRecordDetail({ currentTarget: { dataset: { id: replacementId } } })
     assert.equal(navigation.at(-1), `/pages/detail/index?id=${replacementId}`)
@@ -346,12 +351,18 @@ test('all six page controllers execute user flows without runtime errors', async
     discover.onHide()
 
     calendar.onShow()
+    assert.equal(calendar.data.tabEntering, true)
     calendar.chooseDate({ detail: { value: yKey } })
     const historicalDay = calendar.data.days.find((day) => day.isSelected)
     await calendar.saveImage(historicalDay.slots[0], yKey, 'historical-breakfast.jpg')
     assert.equal(mealService.getRecord(yKey, 'breakfast').imagePath, 'saved:historical-breakfast.jpg')
     assert.equal(mealService.getRecord(tKey, 'breakfast'), null)
     calendar.onHide()
+    assert.equal(calendar.data.tabEntering, false)
+
+    home.onShow()
+    assert.equal(home.data.tabEntering, true)
+    home.onHide()
   } finally {
     runtime.serviceMode = originalMode
   }

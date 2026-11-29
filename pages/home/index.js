@@ -2,7 +2,7 @@ const mealService = require('../../services/meal-service')
 const imageStorage = require('../../services/image-storage')
 const processingService = require('../../services/processing-service')
 const { displayDate, toDateKey, yesterdayKey } = require('../../utils/date')
-const { getNavigationMetrics } = require('../../utils/navigation')
+const { getNavigationMetrics, syncTabPage } = require('../../utils/navigation')
 
 const SLOT_PRESENTATION = {
   breakfast: { icon: '☀', accent: 'sunrise', shortLabel: '早' },
@@ -113,6 +113,7 @@ function buildCupSlots(dailyLog) {
 
 Page({
   data: {
+    tabEntering: false,
     statusBarHeight: 20,
     navigationBarHeight: 44,
     navigationTotalHeight: 64,
@@ -156,10 +157,9 @@ Page({
   },
 
   onShow() {
-    const tabBar = this.getTabBar && this.getTabBar()
-    if (tabBar) tabBar.setData({ selected: 0 })
+    const tabEntering = syncTabPage(this, 0)
     this.openingAutomaticRecap = false
-    this.refresh()
+    this.refresh(tabEntering)
     if (this.stopProcessingWatch) this.stopProcessingWatch()
     this.stopProcessingWatch = processingService.watchPending(() => this.refresh())
     if (this.pageReady) this.scheduleAutomaticRecap()
@@ -171,6 +171,7 @@ Page({
   },
 
   onHide() {
+    if (this.data.tabEntering) this.setData({ tabEntering: false })
     clearTimeout(this.recapTimer)
     if (this.stopProcessingWatch) this.stopProcessingWatch()
     this.stopProcessingWatch = null
@@ -181,7 +182,7 @@ Page({
     this.recapTimer = setTimeout(() => this.maybeOpenAutomaticRecap(), 300)
   },
 
-  refresh() {
+  refresh(tabEntering = this.data.tabEntering) {
     const now = new Date()
     const todayKey = toDateKey(now)
     mealService.finishPendingRecords()
@@ -194,6 +195,7 @@ Page({
     const pres = todayPresentation(now)
 
     this.setData({
+      tabEntering,
       todayKey,
       dateLabel: displayDate(todayKey),
       ...pres,

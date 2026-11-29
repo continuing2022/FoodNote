@@ -2,7 +2,7 @@ const mealService = require('../../services/meal-service')
 const imageStorage = require('../../services/image-storage')
 const processingService = require('../../services/processing-service')
 const { fromDateKey, toDateKey } = require('../../utils/date')
-const { getNavigationMetrics } = require('../../utils/navigation')
+const { getNavigationMetrics, syncTabPage } = require('../../utils/navigation')
 
 const WEEKDAY_HEADERS = ['日', '一', '二', '三', '四', '五', '六']
 
@@ -118,6 +118,7 @@ function calendarDay(dateKey, highlightedDateKey) {
 
 Page({
   data: {
+    tabEntering: false,
     statusBarHeight: 20,
     navigationBarHeight: 44,
     navigationTotalHeight: 64,
@@ -151,8 +152,7 @@ Page({
   },
 
   onShow() {
-    const tabBar = this.getTabBar && this.getTabBar()
-    if (tabBar) tabBar.setData({ selected: 1 })
+    const tabEntering = syncTabPage(this, 1)
     const app = getApp()
     const pendingDateKey = app.globalData.pendingCalendarDateKey
     const todayKey = toDateKey(new Date())
@@ -163,18 +163,19 @@ Page({
       this.setData({ activeFilter: 'all' })
     }
     app.globalData.pendingCalendarDateKey = ''
-    this.refresh()
+    this.refresh(tabEntering)
     if (pendingDateKey === this.selectedDateKey) this.scrollToSelectedDay()
     if (this.stopProcessingWatch) this.stopProcessingWatch()
     this.stopProcessingWatch = processingService.watchPending(() => this.refresh())
   },
 
   onHide() {
+    if (this.data.tabEntering) this.setData({ tabEntering: false })
     if (this.stopProcessingWatch) this.stopProcessingWatch()
     this.stopProcessingWatch = null
   },
 
-  refresh() {
+  refresh(tabEntering = this.data.tabEntering) {
     const todayKey = toDateKey(new Date())
     const currentMonthKey = monthKeyFrom(todayKey)
     const selectedMonthKey = this.selectedMonthKey && this.selectedMonthKey <= currentMonthKey ? this.selectedMonthKey : currentMonthKey
@@ -222,6 +223,7 @@ Page({
     this.selectedDateKey = selectedDateKey
     this.selectedMonthKey = selectedMonthKey
     this.setData({
+      tabEntering,
       todayKey,
       currentMonthKey,
       selectedDateKey,

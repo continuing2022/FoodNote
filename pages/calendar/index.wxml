@@ -1,5 +1,5 @@
 <app-nav status-bar-height="{{statusBarHeight}}" navigation-bar-height="{{navigationBarHeight}}" right-safe-width="{{navigationRightInset}}"></app-nav>
-<view class="page {{showEmptyState ? 'is-empty' : ''}}" style="--navigation-total: {{navigationTotalHeight}}px;">
+<view class="page {{showEmptyState ? 'is-empty' : ''}} {{tabEntering ? 'tab-page-entering' : ''}}" style="--navigation-total: {{navigationTotalHeight}}px;">
   <view class="calendar-header">
     <view class="header-copy">
       <view class="title">食光日历</view>

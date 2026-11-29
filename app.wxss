@@ -6,11 +6,24 @@ page {
   background-repeat: no-repeat;
 }
 
-.page {
+.page, .sheet-layer {
   color: var(--ink);
   font-size: var(--text-body);
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
+}
+
+.tab-page-entering {
+  animation: tabContentEnter .22s ease-out;
+}
+
+@keyframes tabContentEnter {
+  from { opacity: .72; }
+  to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tab-page-entering { animation: none; }
 }
 
 button::after {

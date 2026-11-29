@@ -1,7 +1,7 @@
 const mealService = require('../../services/meal-service')
 const processingService = require('../../services/processing-service')
 const { displayDate, toDateKey } = require('../../utils/date')
-const { getNavigationMetrics } = require('../../utils/navigation')
+const { getNavigationMetrics, syncTabPage } = require('../../utils/navigation')
 
 const SLOT_LABELS = new Map(mealService.MEAL_SLOTS.map(({ key, label }) => [key, label]))
 
@@ -35,6 +35,7 @@ function decorateGalleryItem(raw) {
 
 Page({
   data: {
+    tabEntering: false,
     statusBarHeight: 20,
     navigationBarHeight: 44,
     navigationTotalHeight: 64,
@@ -67,19 +68,18 @@ Page({
   },
 
   onShow() {
-    const tabBar = this.getTabBar && this.getTabBar()
-    if (tabBar) tabBar.setData({ selected: 2 })
-    this.refresh()
+    this.refresh(syncTabPage(this, 2))
     if (this.stopProcessingWatch) this.stopProcessingWatch()
     this.stopProcessingWatch = processingService.watchPending(() => this.refresh())
   },
 
   onHide() {
+    if (this.data.tabEntering) this.setData({ tabEntering: false })
     if (this.stopProcessingWatch) this.stopProcessingWatch()
     this.stopProcessingWatch = null
   },
 
-  refresh() {
+  refresh(tabEntering = this.data.tabEntering) {
     const insights = mealService.getInsightsSummary()
     const allRecords = mealService.getAllRecords()
       .slice()
@@ -93,7 +93,7 @@ Page({
     }
 
     this.galleryItems = allRecords
-    this.applyGalleryFilters({ insights, randomMemory })
+    this.applyGalleryFilters({ tabEntering, insights, randomMemory })
   },
 
   applyGalleryFilters(patch = {}) {

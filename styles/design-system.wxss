@@ -2,7 +2,7 @@
    2rpx = 1px on 375px canvas.
    Crafted with high-contrast ivory cards over warm linen canvas,
    time-of-day accents, Polaroid borders, and soft interaction feedback. */
-.page, .custom-nav, .tabbar-safe-area {
+.page, .sheet-layer, .custom-nav, .tabbar-safe-area {
   --bg: #f6f1e9;
   --bg-elevated: #fbf8f3;
   --surface: #ffffff;

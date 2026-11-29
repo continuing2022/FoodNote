@@ -1,5 +1,5 @@
 <app-nav status-bar-height="{{statusBarHeight}}" navigation-bar-height="{{navigationBarHeight}}" right-safe-width="{{navigationRightInset}}"></app-nav>
-<view class="page safe-bottom" style="--navigation-total: {{navigationTotalHeight}}px;">
+<view class="page safe-bottom {{tabEntering ? 'tab-page-entering' : ''}}" style="--navigation-total: {{navigationTotalHeight}}px;">
   <!-- Sunlit Editorial Journal Hero -->
   <view class="hero-journal-card period-{{dayPeriod}}">
     <view class="hero-top-row">
@@ -238,7 +238,9 @@
       <view class="gentle-hint-body">{{gentleHint.body}}</view>
     </view>
   </view>
+</view>
 
+<view wx:if="{{showInspirationSheet || quickStampRecord}}" class="sheet-layer">
   <!-- Modal 1: "What to Eat Today" Inspiration Roulette Sheet -->
   <block wx:if="{{showInspirationSheet}}">
     <view class="sheet-mask" bindtap="closeInspirationSheet"></view>

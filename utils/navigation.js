@@ -5,6 +5,17 @@ const DEFAULT_NAVIGATION_METRICS = {
   navigationRightInset: 109
 }
 
+let lastShownTab
+
+function syncTabPage(page, selected) {
+  const tabEntering = lastShownTab !== undefined && lastShownTab !== selected
+  lastShownTab = selected
+
+  const tabBar = page.getTabBar && page.getTabBar()
+  if (tabBar) tabBar.setData({ selected })
+  return tabEntering
+}
+
 function getNavigationMetrics(wxApi) {
   try {
     const systemInfo = wxApi.getWindowInfo ? wxApi.getWindowInfo() : wxApi.getSystemInfoSync()
@@ -27,4 +38,4 @@ function getNavigationMetrics(wxApi) {
   }
 }
 
-module.exports = { getNavigationMetrics }
+module.exports = { getNavigationMetrics, syncTabPage }
