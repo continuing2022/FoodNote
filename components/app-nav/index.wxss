@@ -1,9 +1,12 @@
 @import "../../styles/design-system.wxss";
 .custom-nav {
-  position: relative;
-  z-index: 20;
+  position: sticky;
+  top: 0;
+  z-index: 40;
   box-sizing: content-box;
-  background: var(--bg);
+  background: rgba(246, 241, 233, .86);
+  backdrop-filter: blur(16px);
+  border-bottom: 1rpx solid rgba(58, 42, 28, .05);
 }
 
 .nav-inner {
@@ -15,17 +18,44 @@
   padding-left: var(--gutter);
 }
 
+.nav-brand-row {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 16rpx;
+}
+
+.brand-emblem {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 60rpx;
+  height: 60rpx;
+  flex: none;
+  overflow: hidden;
+  border-radius: 18rpx;
+  border: 1rpx solid rgba(232, 93, 86, .18);
+  background: #fffdf9;
+  box-shadow: 0 4rpx 12rpx rgba(232, 93, 86, .1);
+}
+
+.brand-logo {
+  width: 36rpx;
+  height: 36rpx;
+}
+
 .nav-brand-group {
   display: flex;
   justify-content: center;
   flex-direction: column;
+  min-width: 0;
 }
 
 .nav-brand {
   color: var(--ink);
-  font-family: "STKaiti", "KaiTi", "PingFang SC", serif;
-  font-size: 32rpx;
-  font-weight: 600;
+  font-family: "STKaiti", "KaiTi", "Songti SC", "PingFang SC", serif;
+  font-size: 34rpx;
+  font-weight: 700;
   letter-spacing: 2rpx;
   line-height: 1.15;
 }
@@ -33,34 +63,54 @@
 .nav-spark {
   margin-left: 6rpx;
   color: var(--accent);
-  font-size: 14rpx;
+  font-size: 18rpx;
   vertical-align: top;
 }
 
 .nav-subtitle {
   margin-top: 4rpx;
-  color: var(--quiet);
-  font-size: 18rpx;
-  letter-spacing: 2rpx;
+  color: var(--muted);
+  font-size: 19rpx;
+  letter-spacing: 1rpx;
   line-height: 1.2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .settings {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 44px;
-  height: 36px;
+  gap: 8rpx;
+  height: 34px;
+  padding: 0 20rpx;
   margin-left: auto;
   flex: none;
   border: 1rpx solid var(--glass-border);
   border-radius: 999rpx;
   background: var(--glass);
-  box-shadow: 0 4rpx 16rpx rgba(75, 58, 43, .04);
+  box-shadow: 0 6rpx 18rpx rgba(68, 48, 32, .06);
   backdrop-filter: blur(10px);
 }
 
-.settings image {
-  width: 36rpx;
-  height: 36rpx;
+.settings-icon {
+  width: 30rpx;
+  height: 30rpx;
+}
+
+.settings-label {
+  color: var(--ink-soft);
+  font-size: 22rpx;
+  font-weight: 500;
+}
+
+@media (max-width: 350px) {
+  .settings-label {
+    display: none;
+  }
+  .settings {
+    width: 36px;
+    padding: 0;
+  }
 }

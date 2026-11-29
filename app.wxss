@@ -1,10 +1,16 @@
 @import "styles/design-system.wxss";
 page {
   min-height: 100%;
-  background: var(--bg);
+  background-color: #f6f1e9;
+  background-image: radial-gradient(ellipse 110% 420rpx at 50% 0%, rgba(255, 236, 212, .62) 0%, rgba(246, 241, 233, 0) 100%);
+  background-repeat: no-repeat;
+}
+
+.page {
   color: var(--ink);
   font-size: var(--text-body);
   line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
 }
 
 button::after {
@@ -12,5 +18,5 @@ button::after {
 }
 
 .safe-bottom {
-  padding-bottom: calc(48rpx + env(safe-area-inset-bottom));
+  padding-bottom: calc(56rpx + env(safe-area-inset-bottom));
 }

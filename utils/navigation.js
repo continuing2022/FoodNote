@@ -7,7 +7,7 @@ const DEFAULT_NAVIGATION_METRICS = {
 
 function getNavigationMetrics(wxApi) {
   try {
-    const systemInfo = wxApi.getSystemInfoSync()
+    const systemInfo = wxApi.getWindowInfo ? wxApi.getWindowInfo() : wxApi.getSystemInfoSync()
     const menuButton = wxApi.getMenuButtonBoundingClientRect()
     const capsuleGap = Math.max(menuButton.top - systemInfo.statusBarHeight, 4)
     const navigationBarHeight = menuButton.height + capsuleGap * 2

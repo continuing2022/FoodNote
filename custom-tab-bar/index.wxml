@@ -4,14 +4,18 @@
       wx:for="{{tabs}}"
       wx:key="pagePath"
       class="tab {{selected === item.index ? 'active' : ''}}"
-      hover-class="tab-pressed"
+      hover-class="{{selected === item.index ? 'none' : 'tab-pressed'}}"
+      hover-start-time="20"
+      hover-stay-time="90"
       data-index="{{item.index}}"
       data-path="{{item.pagePath}}"
       bindtap="switchTab"
       aria-role="button"
       aria-label="切换到{{item.text}}"
     >
-      <image class="tab-icon" src="/assets/icons/{{item.icon}}{{selected === item.index ? '-active' : ''}}.svg" mode="aspectFit" aria-hidden="true" />
+      <view class="tab-icon-wrap">
+        <image class="tab-icon" src="/assets/icons/{{item.icon}}{{selected === item.index ? '-active' : ''}}.svg" mode="aspectFit" aria-hidden="true" />
+      </view>
       <text class="tab-label">{{item.text}}</text>
     </view>
   </view>

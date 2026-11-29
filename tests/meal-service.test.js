@@ -163,3 +163,71 @@ test('storage summary, export text, and clearAllRecords work consistently', () =
   assert.equal(removed.length, 2)
   assert.equal(mealService.getAllRecords().length, 0)
 })
+
+test('loading and removing sample records leaves real meals, drinks, and recap eligibility intact', () => {
+  const today = '2026-09-01'
+  const yesterday = '2026-08-31'
+  const original = mealService.createRecord({
+    dateKey: yesterday,
+    slotKey: 'dinner',
+    imagePath: 'real-photo',
+    skipStylization: true,
+    note: '真实小记'
+  }).record
+  mealService.setDailyHydration(today, 0, 'coffee')
+  assert.equal(mealService.seedSampleRecords(today), 5)
+  assert.equal(mealService.seedSampleRecords(today), 0)
+  assert.equal(mealService.getStorageSummary().sampleCount, 5)
+  assert.equal(mealService.getDailyLog(today).cups, 0)
+  assert.equal(mealService.getDailyLog(today).drinkType, 'coffee')
+  assert.equal(mealService.shouldShowAutomaticRecap(today, yesterday), true)
+  assert.equal(mealService.shouldShowAutomaticRecap('2026-09-02', today), false)
+
+  const sample = mealService.getRecord(today, 'breakfast')
+  assert.equal(mealService.retryStylization(sample.id, '漫画'), null)
+  const replacement = mealService.createRecord({
+    dateKey: today,
+    slotKey: 'breakfast',
+    imagePath: 'my-breakfast',
+    skipStylization: true
+  }).record
+  assert.equal(replacement.title, '')
+  assert.equal(replacement.note, '')
+  assert.equal(replacement.favorite, false)
+  assert.deepEqual(replacement.foodTags, [])
+  assert.equal(mealService.clearSampleRecords(), 4)
+  assert.deepEqual(
+    new Set(mealService.getAllRecords().map((record) => record.id)),
+    new Set([original.id, replacement.id])
+  )
+})
+
+test('daily drink logs are scoped by date, bounded, and cleared with the diary', () => {
+  const dateKey = '2026-09-12'
+  mealService.setDailyHydration(dateKey, 50, 'tea')
+  assert.equal(mealService.getDailyLog(dateKey).cups, mealService.MAX_HYDRATION_CUPS)
+  mealService.setDailyHydration(dateKey, -1, 'unknown')
+  assert.equal(mealService.getDailyLog(dateKey).cups, 0)
+  assert.equal(mealService.getDailyLog(dateKey).drinkType, 'tea')
+  assert.equal(mealService.getDailyLog('2026-09-13').drinkType, 'water')
+  mealService.clearAllRecords()
+  assert.equal(mealService.getDailyLog(dateKey).drinkType, 'water')
+})
+
+test('legacy drink counts are assigned once to the drink saved with the count', () => {
+  const dateKey = '2026-09-12'
+  storage.set(STORAGE_KEY, {
+    schemaVersion: 2,
+    dailyLogs: { [dateKey]: { cups: 4, drinkType: 'tea', updatedAt: 1 } }
+  })
+
+  assert.equal(mealService.getDailyLog(dateKey).cups, 4)
+  const coffee = mealService.setDailyHydration(dateKey, undefined, 'coffee')
+  assert.equal(coffee.cups, 0)
+  assert.equal(coffee.totalCups, 4)
+  mealService.setDailyHydration(dateKey, 1, 'coffee')
+  const tea = mealService.setDailyHydration(dateKey, undefined, 'tea')
+  assert.equal(tea.cups, 4)
+  assert.equal(tea.totalCups, 5)
+  assert.equal(mealService.setDailyHydration(dateKey, undefined, 'water').cups, 0)
+})

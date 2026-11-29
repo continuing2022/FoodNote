@@ -1,13 +1,19 @@
 <view class="custom-nav" style="padding-top: {{statusBarHeight}}px; height: {{navigationBarHeight}}px;">
   <view class="nav-inner" style="padding-right: {{rightSafeWidth}}px;">
-    <view class="nav-brand-group" aria-label="食光日记，AI 饮食日记">
-      <view class="nav-brand">
-        <text>食光日记</text><text class="nav-spark">✦</text>
+    <view class="nav-brand-row" aria-label="食光日记，AI 饮食日记">
+      <view class="brand-emblem" aria-hidden="true">
+        <image class="brand-logo" src="/assets/icons/bowl.svg" mode="aspectFit" />
       </view>
-      <view class="nav-subtitle">AI 饮食日记</view>
+      <view class="nav-brand-group">
+        <view class="nav-brand">
+          <text>食光日记</text><text class="nav-spark">✦</text>
+        </view>
+        <view class="nav-subtitle">AI 饮食日记 · 一餐一饭皆温柔</view>
+      </view>
     </view>
-    <view class="settings tap-target" hover-class="tap-soft" bindtap="openSettings" aria-label="打开设置">
-      <image src="/assets/icons/settings.svg" mode="aspectFit" aria-hidden="true" />
+    <view class="settings tap-target" hover-class="tap-soft" bindtap="openSettings" aria-role="button" aria-label="打开设置">
+      <image class="settings-icon" src="/assets/icons/settings.svg" mode="aspectFit" aria-hidden="true" />
+      <text class="settings-label">设置</text>
     </view>
   </view>
 </view>

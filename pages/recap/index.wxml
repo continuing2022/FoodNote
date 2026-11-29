@@ -17,69 +17,117 @@
   </view>
 
   <view class="content">
-    <view class="memory-heading">{{headingText}} <text class="heading-heart">♡</text></view>
-
-    <view class="collage-shell">
-      <view class="photo-collage collage-{{recap.recordedMeals}}">
+    <!-- Interactive Poster Theme Switcher -->
+    <view class="poster-theme-bar">
+      <text class="theme-bar-label">海报信纸</text>
+      <view class="theme-swatches">
         <view
-          wx:for="{{recap.records}}"
-          wx:for-item="record"
-          wx:key="id"
-          class="recap-photo-wrap {{record.photoClass}} tap-card"
-          data-id="{{record.id}}"
-          data-src="{{record.imageSource}}"
-          bindtap="openDetail"
-          bindlongpress="previewPhoto"
-          hover-class="photo-pressed"
+          wx:for="{{themes}}"
+          wx:key="key"
+          class="swatch-pill {{posterTheme === item.key ? 'active' : ''}} tap-target"
+          hover-class="tap-soft"
+          data-theme="{{item.key}}"
+          bindtap="switchPosterTheme"
           aria-role="button"
-          aria-label="查看{{record.slotLabel}}详情，长按放大预览"
+          aria-label="切换海报主题为{{item.label}}"
         >
-          <image class="recap-photo" src="{{record.imageSource}}" mode="aspectFill" />
-          <view class="photo-slot-tag">{{record.slotLabel}}</view>
-        </view>
-        <view wx:if="{{collageNote}}" class="memory-note" aria-hidden="true">
-          <text>{{collageNote}}</text>
+          <text class="swatch-dot swatch-{{item.key}}"></text>
+          <text>{{item.label}}</text>
         </view>
       </view>
     </view>
 
-    <view class="summary-card">
-      <view class="summary-item">
-        <view class="metric-value">{{recap.recordedMeals}}<text>餐</text></view>
-        <view class="metric-label">{{summaryRecordLabel}}</view>
-      </view>
-      <view class="summary-divider"></view>
-      <view class="summary-item">
-        <view class="metric-value">{{photoCount}}<text>张</text></view>
-        <view class="metric-label">食光照片</view>
-      </view>
-      <view class="summary-divider"></view>
-      <view class="summary-item">
-        <view class="metric-value">{{noteCount}}<text>条</text></view>
-        <view class="metric-label">餐食小记</view>
-      </view>
-    </view>
-
-    <view class="journal-card day-note-card">
-      <view class="journal-card-title">{{journalTitle}}</view>
-      <view wx:if="{{dayNotes.length}}" class="day-notes">
-        <view wx:for="{{dayNotes}}" wx:key="id" class="day-note tap-target" data-id="{{item.id}}" bindtap="openDetail" hover-class="tap-soft" aria-role="button" aria-label="查看{{item.slotLabel}}小记">
-          <text class="note-slot">{{item.slotLabel}}</text>
-          <text class="journal-copy">{{item.note}}</text>
+    <!-- Physical Magazine Poster Card -->
+    <view class="poster-frame theme-{{posterTheme}}">
+      <view class="poster-header">
+        <view class="poster-heading-group">
+          <view class="poster-eyebrow">SHIGUANG DAILY ZINE</view>
+          <view class="memory-heading">{{headingText}} <text class="heading-heart">♡</text></view>
+        </view>
+        <view class="postmark-seal" aria-hidden="true">
+          <text class="seal-month">{{dateLabel}}</text>
+          <text class="seal-sub">食光珍藏</text>
         </view>
       </view>
-      <view wx:else class="journal-copy journal-placeholder empty-note">写一句话，记住这一天的味道 ♡</view>
-      <view wx:if="{{!dayNotes.length}}" class="note-hint">点上方照片进入详情，即可留下小记</view>
+
+      <view class="collage-shell">
+        <view class="photo-collage collage-{{recap.recordedMeals}}">
+          <view
+            wx:for="{{recap.records}}"
+            wx:for-item="record"
+            wx:key="id"
+            class="recap-photo-wrap {{record.photoClass}} tap-card"
+            data-id="{{record.id}}"
+            data-src="{{record.imageSource}}"
+            bindtap="openDetail"
+            bindlongpress="previewPhoto"
+            hover-class="tap-card-active"
+            aria-role="button"
+            aria-label="查看{{record.slotLabel}}详情，长按放大预览"
+          >
+            <image class="recap-photo" src="{{record.imageSource}}" mode="aspectFill" />
+            <view class="photo-slot-tag">{{record.slotLabel}}</view>
+            <view wx:if="{{record.moodMeta}}" class="photo-mood-tag">{{record.moodMeta.emoji}} {{record.moodMeta.label}}</view>
+            <view wx:if="{{record.favorite}}" class="photo-fav-dot">♥</view>
+          </view>
+          <view wx:if="{{collageNote}}" class="memory-note" aria-hidden="true">
+            <text>{{collageNote}}</text>
+          </view>
+        </view>
+      </view>
+
+      <view wx:if="{{dayMoodSummary.length}}" class="poster-tags-row">
+        <text wx:for="{{dayMoodSummary}}" wx:key="*this" class="poster-tag">{{item}}</text>
+      </view>
+
+      <view class="summary-card">
+        <view class="summary-item">
+          <view class="metric-value">{{recap.recordedMeals}}<text>餐</text></view>
+          <view class="metric-label">{{summaryRecordLabel}}</view>
+        </view>
+        <view class="summary-divider"></view>
+        <view class="summary-item">
+          <view class="metric-value">{{photoCount}}<text>张</text></view>
+          <view class="metric-label">食光照片</view>
+        </view>
+        <view class="summary-divider"></view>
+        <view class="summary-item">
+          <view class="metric-value">{{noteCount}}<text>条</text></view>
+          <view class="metric-label">餐食小记</view>
+        </view>
+        <block wx:if="{{hydrationCups > 0}}">
+          <view class="summary-divider"></view>
+          <view class="summary-item">
+            <view class="metric-value">{{hydrationCups}}<text>杯</text></view>
+            <view class="metric-label">当日饮品</view>
+          </view>
+        </block>
+      </view>
+
+      <view class="journal-card day-note-card">
+        <view class="journal-card-title">{{journalTitle}}</view>
+        <view wx:if="{{dayNotes.length}}" class="day-notes">
+          <view wx:for="{{dayNotes}}" wx:key="id" class="day-note tap-target" data-id="{{item.id}}" bindtap="openDetail" hover-class="tap-soft" aria-role="button" aria-label="查看{{item.slotLabel}}小记">
+            <text class="note-slot">{{item.slotLabel}}</text>
+            <view class="note-body-wrap">
+              <view wx:if="{{item.title}}" class="note-item-title">{{item.title}}</view>
+              <text wx:if="{{item.note}}" class="journal-copy">{{item.note}}</text>
+            </view>
+          </view>
+        </view>
+        <view wx:else class="journal-copy journal-placeholder empty-note">写一句话，记住这一天的味道 ♡</view>
+        <view wx:if="{{!dayNotes.length}}" class="note-hint">点上方任意照片进入详情，即可留下小记或心情印章</view>
+      </view>
     </view>
 
     <view class="action-row">
-      <button class="primary-button" hover-class="primary-button-pressed" bindtap="openDateRecords">{{primaryActionLabel}}</button>
+      <button class="primary-button tap-target" hover-class="tap-soft" bindtap="openDateRecords">{{primaryActionLabel}}</button>
       <view class="sub-action-row">
         <view class="tool-button tap-target" hover-class="tap-soft" bindtap="saveAllPhotos" aria-role="button">存全部照片</view>
-        <button class="tool-button share-button" open-type="share" hover-class="tap-soft">分享食光</button>
+        <button class="tool-button share-button" open-type="share" hover-class="tap-soft">分享食光海报</button>
       </view>
-      <button wx:if="{{isAutomatic}}" class="secondary-button" hover-class="secondary-button-pressed" bindtap="close">{{secondaryActionLabel}}</button>
+      <button wx:if="{{isAutomatic}}" class="secondary-button tap-target" hover-class="tap-soft" bindtap="close">{{secondaryActionLabel}}</button>
     </view>
-    <view class="footer-note" aria-hidden="true">生活很简单，一日三餐 ♡</view>
+    <view class="footer-note" aria-hidden="true">生活很简单，一日三餐皆有光 ♡</view>
   </view>
 </view>

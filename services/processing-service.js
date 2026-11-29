@@ -368,6 +368,41 @@ function updateNote(id, note) {
   const trimmed = String(note || '').slice(0, mealService.MAX_NOTE_LENGTH)
   const record = mealService.updateRecord(id, { note: trimmed })
   syncRemote(record, (mealId) => cloudApi.updateMeal(mealId, { note: trimmed }))
+  notifyWatchers()
+  return record
+}
+
+function updateRecordMeta(id, patch) {
+  const allowed = {}
+  if (typeof patch.title === 'string') {
+    allowed.title = patch.title.trim().slice(0, mealService.MAX_TITLE_LENGTH)
+  }
+  if (typeof patch.note === 'string') {
+    allowed.note = patch.note.slice(0, mealService.MAX_NOTE_LENGTH)
+  }
+  if (typeof patch.mood === 'string') {
+    allowed.mood = patch.mood
+  }
+  if (Array.isArray(patch.sceneTags)) {
+    allowed.sceneTags = patch.sceneTags
+  }
+  if (Array.isArray(patch.foodTags)) {
+    allowed.foodTags = patch.foodTags
+  }
+  if (typeof patch.favorite === 'boolean') {
+    allowed.favorite = patch.favorite
+  }
+  const record = mealService.updateRecord(id, allowed)
+  if (typeof allowed.note === 'string') {
+    syncRemote(record, (mealId) => cloudApi.updateMeal(mealId, { note: allowed.note }))
+  }
+  notifyWatchers()
+  return record
+}
+
+function toggleFavorite(id) {
+  const record = mealService.toggleFavorite(id)
+  notifyWatchers()
   return record
 }
 
@@ -394,7 +429,9 @@ module.exports = {
   isRemoteMode,
   refreshPending,
   retryStylization,
+  toggleFavorite,
   updateNote,
+  updateRecordMeta,
   watchPending,
   _test: { DELETE_QUEUE_KEY, applyRemoteSnapshot, flushDeleteQueue, hasPendingRecords, queueRemoteDeletion, startRemoteRecord }
 }

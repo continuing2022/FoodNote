@@ -1,0 +1,212 @@
+<app-nav status-bar-height="{{statusBarHeight}}" navigation-bar-height="{{navigationBarHeight}}" right-safe-width="{{navigationRightInset}}"></app-nav>
+<view class="page safe-bottom" style="--navigation-total: {{navigationTotalHeight}}px;">
+  <!-- Foodie Journal Passport Card -->
+  <view class="passport-card">
+    <view class="passport-badge-row">
+      <view class="passport-eyebrow">SHIGUANG · FLAVOR ATLAS</view>
+      <view class="stamp-progress-pill">邮票 {{insights.unlockedStampCount}}/{{insights.stamps.length}}</view>
+    </view>
+    <view class="persona-title">{{insights.personaTitle}}</view>
+    <view class="persona-sub">{{insights.personaSubtitle}}</view>
+
+    <view class="passport-metrics">
+      <view class="p-metric">
+        <view class="p-val">{{insights.totalMeals}}<text>餐</text></view>
+        <view class="p-lbl">收藏美味</view>
+      </view>
+      <view class="p-div"></view>
+      <view class="p-metric">
+        <view class="p-val">{{insights.totalDays}}<text>天</text></view>
+        <view class="p-lbl">食光日历</view>
+      </view>
+      <view class="p-div"></view>
+      <view class="p-metric">
+        <view class="p-val">{{insights.favoriteCount}}<text>餐</text></view>
+        <view class="p-lbl">我的偏爱 ♥</view>
+      </view>
+      <view class="p-div"></view>
+      <view class="p-metric">
+        <view class="p-val">{{insights.noteCount}}<text>篇</text></view>
+        <view class="p-lbl">手写小记</view>
+      </view>
+    </view>
+
+    <view wx:if="{{insights.totalMeals === 0}}" class="passport-seed-cta tap-target" hover-class="tap-soft" bindtap="seedDemoData" aria-role="button">
+      <text>✨ 一键装填示例食光，点亮完整图鉴与照片墙</text>
+    </view>
+    <view wx:elif="{{insights.sampleCount > 0}}" class="passport-seed-cta tap-target" hover-class="tap-soft" bindtap="removeDemoData" aria-role="button">
+      <text>移除 {{insights.sampleCount}} 餐演示示例</text>
+    </view>
+  </view>
+
+  <!-- Memory Capsule Random Shuffler -->
+  <view wx:if="{{randomMemory}}" class="section-card capsule-section">
+    <view class="sec-head">
+      <view>
+        <view class="sec-title">🎞️ 拾光漫游</view>
+        <view class="sec-sub">从收藏夹里随机翻开一餐温暖记忆</view>
+      </view>
+      <view wx:if="{{insights.totalMeals > 1}}" class="shuffle-btn tap-target" hover-class="tap-soft" bindtap="shuffleMemory" aria-role="button" aria-label="随机换一餐回忆">
+        <text>↻ 换一餐</text>
+      </view>
+    </view>
+
+    <view class="capsule-polaroid tap-card" hover-class="tap-card-active" bindtap="openRecordDetail" data-id="{{randomMemory.id}}" aria-role="button">
+      <image class="capsule-img" src="{{randomMemory.imageSource}}" mode="aspectFill" />
+      <view class="capsule-info">
+        <view class="capsule-meta-row">
+          <text class="capsule-slot">{{randomMemory.slotLabel}}</text>
+          <text class="capsule-date">{{randomMemory.dateLabel}}</text>
+          <text wx:if="{{randomMemory.moodMeta}}" class="capsule-mood">{{randomMemory.moodMeta.emoji}} {{randomMemory.moodMeta.label}}</text>
+        </view>
+        <view class="capsule-title">{{randomMemory.title || randomMemory.slotLabel + '食光回忆'}}</view>
+        <view wx:if="{{randomMemory.note}}" class="capsule-note">“{{randomMemory.note}}”</view>
+        <view wx:else class="capsule-note muted">点开为这餐补写一句当时的心情吧 ♡</view>
+      </view>
+    </view>
+  </view>
+
+  <!-- Collectible Milestone Postal Stamps -->
+  <view class="section-card stamps-section">
+    <view class="sec-head">
+      <view>
+        <view class="sec-title">📮 食光纪念邮票</view>
+        <view class="sec-sub">不计连续打卡，每一次认真吃饭都会留下一枚邮戳</view>
+      </view>
+    </view>
+
+    <view class="postal-grid">
+      <view
+        wx:for="{{insights.stamps}}"
+        wx:key="key"
+        class="postal-stamp {{item.unlocked ? 'is-unlocked' : 'is-locked'}} tap-card"
+        hover-class="tap-card-active"
+        data-stamp="{{item}}"
+        bindtap="inspectStamp"
+        aria-role="button"
+        aria-label="{{item.title}}，{{item.unlocked ? '已点亮' : '待解锁'}}"
+      >
+        <view class="stamp-emoji">{{item.emoji}}</view>
+        <view class="stamp-name">{{item.title}}</view>
+        <view class="stamp-status">{{item.unlocked ? '✓ 已盖戳' : '待偶遇'}}</view>
+      </view>
+    </view>
+  </view>
+
+  <!-- Flavor Spectrum: Meal Proportions, Moods & Table Footprints -->
+  <view class="section-card spectrum-section">
+    <view class="sec-head">
+      <view>
+        <view class="sec-title">🌈 风味与心情光谱</view>
+        <view class="sec-sub">看看你的餐桌最常出现在哪个时刻</view>
+      </view>
+    </view>
+
+    <view class="slot-bars">
+      <view wx:for="{{insights.slotDistribution}}" wx:key="key" class="bar-row">
+        <view class="bar-label">{{item.emoji}} {{item.label}}</view>
+        <view class="bar-track">
+          <view class="bar-fill fill-{{item.key}}" style="width: {{item.percent ? item.percent : (item.count ? 8 : 0)}}%;"></view>
+        </view>
+        <view class="bar-count">{{item.count}}餐</view>
+      </view>
+    </view>
+
+    <block wx:if="{{insights.topMoods.length}}">
+      <view class="sub-block-title">常驻餐桌心情</view>
+      <view class="tag-cloud">
+        <view wx:for="{{insights.topMoods}}" wx:key="key" class="cloud-pill mood-cloud">
+          <text>{{item.emoji}} {{item.label}}</text>
+          <text class="cloud-num">×{{item.count}}</text>
+        </view>
+      </view>
+    </block>
+
+    <block wx:if="{{insights.topScenes.length}}">
+      <view class="sub-block-title">用餐场景足迹</view>
+      <view class="tag-cloud">
+        <view wx:for="{{insights.topScenes}}" wx:key="key" class="cloud-pill">
+          <text>{{item.emoji}} {{item.label}}</text>
+          <text class="cloud-num">×{{item.count}}</text>
+        </view>
+      </view>
+    </block>
+
+    <view class="sub-block-title">餐盘食材色彩印章</view>
+    <view class="food-palette-row">
+      <view wx:for="{{insights.foodOverview}}" wx:key="key" class="palette-cell {{item.count ? 'lit' : ''}}">
+        <text class="palette-emoji">{{item.emoji}}</text>
+        <text class="palette-lbl">{{item.label}}</text>
+        <text class="palette-cnt">{{item.count}}次</text>
+      </view>
+    </view>
+  </view>
+
+  <!-- Searchable & Filterable Photo Wall -->
+  <view class="gallery-section">
+    <view class="sec-head gallery-head">
+      <view>
+        <view class="sec-title">🖼️ 食光照片墙</view>
+        <view class="sec-sub">共 {{filteredGallery.length}} 张餐桌快照</view>
+      </view>
+    </view>
+
+    <view class="search-bar">
+      <image class="search-icon" src="/assets/icons/search.svg" mode="aspectFit" aria-hidden="true" />
+      <input
+        class="search-input"
+        type="text"
+        placeholder="搜索菜名、小记或心情（如：拿铁、治愈）"
+        placeholder-style="color: #A89F96; font-size: 25rpx;"
+        value="{{searchQuery}}"
+        bindinput="onSearchInput"
+        aria-label="搜索餐食记录"
+      />
+      <view wx:if="{{searchQuery}}" class="clear-search tap-target" bindtap="clearSearch" hover-class="tap-soft" aria-role="button" aria-label="清除搜索">✕</view>
+    </view>
+
+    <scroll-view class="gallery-tabs-scroll" scroll-x enable-flex show-scrollbar="false">
+      <view class="gallery-tabs">
+        <view
+          wx:for="{{galleryFilters}}"
+          wx:key="key"
+          class="g-tab {{galleryFilter === item.key ? 'active' : ''}} tap-target"
+          hover-class="tap-soft"
+          data-filter="{{item.key}}"
+          bindtap="switchGalleryFilter"
+          aria-role="button"
+          aria-pressed="{{galleryFilter === item.key}}"
+        >{{item.label}}</view>
+      </view>
+    </scroll-view>
+
+    <view wx:if="{{filteredGallery.length}}" class="wall-grid">
+      <view
+        wx:for="{{filteredGallery}}"
+        wx:key="id"
+        class="wall-card tap-card"
+        hover-class="tap-card-active"
+        data-id="{{item.id}}"
+        bindtap="openRecordDetail"
+        aria-role="button"
+      >
+        <view class="wall-img-wrap">
+          <image class="wall-img" src="{{item.imageSource}}" mode="aspectFill" lazy-load />
+          <view wx:if="{{item.favorite}}" class="wall-fav">♥</view>
+          <view wx:if="{{item.moodMeta}}" class="wall-mood">{{item.moodMeta.emoji}}</view>
+        </view>
+        <view class="wall-meta">
+          <view class="wall-title">{{item.title || item.slotLabel + '食光'}}</view>
+          <view class="wall-sub">{{item.dateShort}} · {{item.slotLabel}}</view>
+        </view>
+      </view>
+    </view>
+
+    <view wx:else class="wall-empty">
+      <view class="wall-empty-emoji">🍽️</view>
+      <view class="wall-empty-title">{{insights.totalMeals === 0 ? '照片墙还在等待第一道美味' : '没有找到匹配的餐食记录'}}</view>
+      <view class="wall-empty-sub">{{insights.totalMeals === 0 ? '去「今天」拍张照片，或点上方装填示例体验吧' : '换个关键词或切换筛选标签试试看'}}</view>
+      <view wx:if="{{insights.totalMeals === 0}}" class="go-home-btn tap-target" hover-class="tap-soft" bindtap="goHome">去记录今天第一餐</view>
+    </view>
+  </view>
+</view>

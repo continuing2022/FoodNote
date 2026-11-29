@@ -4,21 +4,22 @@
     "pages/home/index",
     "pages/detail/index",
     "pages/calendar/index",
+    "pages/discover/index",
     "pages/recap/index",
     "pages/settings/index"
   ],
   "window": {
     "navigationBarTitleText": "食光日记",
-    "navigationBarBackgroundColor": "#FAF8F4",
+    "navigationBarBackgroundColor": "#F6F1E9",
     "navigationBarTextStyle": "black",
-    "backgroundColor": "#FAF8F4",
-    "backgroundTextStyle": "light"
+    "backgroundColor": "#F6F1E9",
+    "backgroundTextStyle": "dark"
   },
   "tabBar": {
     "custom": true,
-    "color": "#74716E",
-    "selectedColor": "#EF625E",
-    "backgroundColor": "#FFF9F3",
+    "color": "#756B63",
+    "selectedColor": "#E85D56",
+    "backgroundColor": "#FFFCF7",
     "list": [
       {
         "pagePath": "pages/home/index",
@@ -27,6 +28,10 @@
       {
         "pagePath": "pages/calendar/index",
         "text": "日历"
+      },
+      {
+        "pagePath": "pages/discover/index",
+        "text": "食光集"
       }
     ]
   },

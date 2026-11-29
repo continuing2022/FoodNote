@@ -1,35 +1,55 @@
-/* Shared warm iOS foundation; 2rpx = 1px on the 375px design canvas.
-   Isolated components import these tokens explicitly.
-   Visual balance: 70% warm surfaces, 20% text/photos, 10% brand/state accents. */
-page, .custom-nav, .tabbar-safe-area {
-  --bg: #faf8f4;
-  --surface: #fff9f3;
-  --ink: #1f1f1f;
-  --muted: #74716e;
-  --quiet: #aaa5a0;
-  --brand: #ef625e;
-  --brand-soft: #fce3e0;
-  --accent: #f4a340;
-  --success: #72b98b;
-  --danger: #e8645c;
-  --line: rgba(60, 45, 35, .08);
-  --glass: rgba(255, 255, 255, .72);
-  --glass-border: rgba(255, 255, 255, .72);
-  --float-shadow: 0 12rpx 40rpx rgba(75, 58, 43, .08);
-  --gutter: 44rpx;
-  --space-section: 48rpx;
+/* Warm Editorial Journal Design System ("食光手账")
+   2rpx = 1px on 375px canvas.
+   Crafted with high-contrast ivory cards over warm linen canvas,
+   time-of-day accents, Polaroid borders, and soft interaction feedback. */
+.page, .custom-nav, .tabbar-safe-area {
+  --bg: #f6f1e9;
+  --bg-elevated: #fbf8f3;
+  --surface: #ffffff;
+  --surface-warm: #fffcf7;
+  --surface-tinted: #f2ebe0;
+  --ink: #221d1a;
+  --ink-soft: #433b35;
+  --muted: #756b63;
+  --quiet: #a89f96;
+  --brand: #e85d56;
+  --brand-deep: #d14841;
+  --brand-soft: #fde9e7;
+  --brand-glow: rgba(232, 93, 86, .16);
+  --accent: #f09b38;
+  --accent-soft: #fff1dc;
+  --success: #5ea878;
+  --success-soft: #e6f4eb;
+  --sky: #5b8fd4;
+  --sky-soft: #e8f1fc;
+  --lavender: #846ec4;
+  --lavender-soft: #f0ecfa;
+  --danger: #e25850;
+  --line: rgba(58, 42, 28, .085);
+  --line-strong: rgba(58, 42, 28, .15);
+  --glass: rgba(255, 252, 247, .84);
+  --glass-border: rgba(255, 255, 255, .9);
+  --card-shadow: 0 10rpx 30rpx rgba(68, 48, 32, .055), 0 2rpx 6rpx rgba(68, 48, 32, .03);
+  --float-shadow: 0 16rpx 44rpx rgba(62, 43, 28, .11), 0 4rpx 12rpx rgba(62, 43, 28, .05);
+  --gutter: 36rpx;
+  --space-section: 40rpx;
   --space-content: 24rpx;
-  --radius-card: 40rpx;
-  --radius-image: 32rpx;
-  --radius-control: 32rpx;
-  --text-page: 60rpx;
-  --text-section: 40rpx;
-  --text-card: 32rpx;
+  --radius-card: 36rpx;
+  --radius-image: 28rpx;
+  --radius-control: 28rpx;
+  --text-page: 54rpx;
+  --text-section: 36rpx;
+  --text-card: 30rpx;
   --text-body: 28rpx;
   --text-caption: 24rpx;
   --control-height: 88rpx;
-  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
 }
+
+.serif-text {
+  font-family: "Songti SC", "STSong", "STKaiti", "KaiTi", "PingFang SC", serif;
+}
+
 .ui-icon {
   display: block;
   width: 40rpx;
@@ -38,16 +58,85 @@ page, .custom-nav, .tabbar-safe-area {
 }
 
 .tap-target, .tap-card {
-  transition: opacity .15s ease, background-color .15s ease;
+  transition: opacity .14s ease-out, background-color .18s ease-out, border-color .18s ease-out,
+    color .18s ease-out, box-shadow .18s ease-out;
 }
 
-.tap-soft, .tap-card-active {
-  opacity: .65;
+.tap-soft {
+  opacity: .86;
+}
+
+.tap-card-active {
+  opacity: .94;
+}
+
+/* Reusable editorial pill & stamp helpers */
+.editorial-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8rpx;
+  padding: 8rpx 20rpx;
+  border-radius: 999rpx;
+  border: 1rpx solid var(--line);
+  background: var(--surface);
+  color: var(--ink-soft);
+  font-size: 24rpx;
+  font-weight: 500;
+  line-height: 1.35;
+}
+
+.editorial-chip.is-active {
+  border-color: rgba(232, 93, 86, .35);
+  background: var(--brand-soft);
+  color: var(--brand-deep);
+  font-weight: 600;
+}
+
+/* Bottom modal sheet backdrop & container */
+.sheet-mask {
+  position: fixed;
+  z-index: 220;
+  inset: 0;
+  background: rgba(28, 22, 18, .44);
+  backdrop-filter: blur(4px);
+  animation: fadeIn .18s ease-out;
+}
+
+.sheet-panel {
+  position: fixed;
+  z-index: 230;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  box-sizing: border-box;
+  padding: 24rpx var(--gutter) calc(40rpx + env(safe-area-inset-bottom));
+  border-radius: 44rpx 44rpx 0 0;
+  background: var(--surface-warm);
+  box-shadow: 0 -16rpx 48rpx rgba(42, 28, 18, .16);
+  animation: sheetEnter .22s ease-out;
+}
+
+.sheet-grabber {
+  width: 72rpx;
+  height: 8rpx;
+  margin: 0 auto 24rpx;
+  border-radius: 999rpx;
+  background: rgba(68, 48, 32, .16);
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes sheetEnter {
+  from { opacity: 0; transform: translateY(12rpx); }
+  to { opacity: 1; transform: translateY(0); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .tap-target, .tap-card {
+  .tap-target, .tap-card, .sheet-mask, .sheet-panel {
     transition: none;
+    animation: none;
   }
-
 }

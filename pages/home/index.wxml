@@ -1,71 +1,333 @@
 <app-nav status-bar-height="{{statusBarHeight}}" navigation-bar-height="{{navigationBarHeight}}" right-safe-width="{{navigationRightInset}}"></app-nav>
 <view class="page safe-bottom" style="--navigation-total: {{navigationTotalHeight}}px;">
-  <view class="day-journal">
-    <view class="day-copy">
-      <view class="date-line"><text class="date-title">{{dateTitle}}</text><text class="weekday">{{weekdayLabel}}</text></view>
-      <view class="greeting">{{greeting}}</view>
+  <!-- Sunlit Editorial Journal Hero -->
+  <view class="hero-journal-card period-{{dayPeriod}}">
+    <view class="hero-top-row">
+      <view class="day-copy">
+        <view class="period-pill">
+          <text class="period-emoji">{{periodEmoji}}</text>
+          <text>{{periodLabel}}</text>
+        </view>
+        <view class="date-line">
+          <text class="date-title">{{dateTitle}}</text>
+          <text class="weekday">{{weekdayLabel}}</text>
+        </view>
+        <view class="greeting">{{greeting}}</view>
+      </view>
+      <view class="quote-stamp tap-target" hover-class="tap-soft" bindtap="cycleDailyQuote" aria-role="button" aria-label="点击切换今日食光寄语">
+        <text class="quote-text">{{dailyQuote}}</text>
+        <text class="quote-refresh">↻ 换一句</text>
+      </view>
     </view>
-    <view class="journal-quote" aria-hidden="true">好好吃饭<br/>热爱生活 ♡</view>
+
+    <!-- 4-Meal Rhythm Progress & Quick Actions -->
+    <view class="hero-rhythm-bar">
+      <view class="rhythm-dots">
+        <view
+          wx:for="{{slots}}"
+          wx:for-item="slot"
+          wx:key="key"
+          class="rhythm-pill {{slot.record ? 'is-done' : ''}} tap-target"
+          hover-class="tap-soft"
+          data-slot="{{slot}}"
+          data-id="{{slot.record ? slot.record.id : ''}}"
+          bindtap="onRhythmPillTap"
+          aria-role="button"
+          aria-label="{{slot.label}}{{slot.record ? '已记录' : '未记录'}}"
+        >
+          <text class="rhythm-dot"></text>
+          <text>{{slot.shortLabel}}</text>
+        </view>
+      </view>
+      <view class="hero-actions">
+        <view class="inspire-trigger tap-target" hover-class="tap-soft" bindtap="openInspirationSheet" aria-role="button" aria-label="今天吃什么灵感抽签">
+          <text>🎲 吃什么</text>
+        </view>
+        <view wx:if="{{hasRecords}}" class="today-recap-link tap-target" hover-class="tap-soft" bindtap="openTodayRecap" aria-role="button" aria-label="查看今日食光拼贴">
+          <text>✦ 今日拼贴</text>
+        </view>
+      </view>
+    </view>
   </view>
 
+  <!-- Sample Showcase Banner when empty or when sample active -->
+  <view wx:if="{{totalAllMeals === 0}}" class="showcase-banner tap-card" hover-class="tap-card-active" bindtap="loadSampleShowcase" aria-role="button" aria-label="一键装填示例食光记录预览完整效果">
+    <view class="showcase-icon">✨</view>
+    <view class="showcase-copy">
+      <view class="showcase-title">第一次来？一键预览完整手账效果</view>
+      <view class="showcase-desc">填入内置插画餐食、心情印章与昨日回顾，随时可一键清空</view>
+    </view>
+    <view class="showcase-cta">体验</view>
+  </view>
+  <view wx:elif="{{sampleCount > 0}}" class="sample-notice-bar">
+    <text class="sample-notice-text">🎨 当前包含 {{sampleCount}} 餐演示示例，方便预览手账排版</text>
+    <view class="sample-clear-btn tap-target" hover-class="tap-soft" bindtap="removeSampleShowcase" aria-role="button">移除示例</view>
+  </view>
+
+  <!-- Yesterday Recap Postcard -->
   <view wx:if="{{yesterdayRecap && yesterdayRecap.recordedMeals}}" class="recap-card tap-card" hover-class="tap-card-active" bindtap="openYesterdayRecap" aria-role="button" aria-label="查看昨天的食光记录">
     <view class="recap-polaroid" aria-hidden="true">
+      <view class="polaroid-tape"></view>
       <image class="recap-photo" src="{{yesterdayRecap.records[0].stylizedImage || yesterdayRecap.records[0].imagePath}}" mode="aspectFill" />
     </view>
     <view class="recap-copy">
-      <view class="recap-eyebrow">YESTERDAY</view>
-      <view class="recap-title">昨天的食光已收藏</view>
-      <view class="recap-body">记录了 {{yesterdayRecap.recordedMeals}} 餐，随时回看</view>
+      <view class="recap-eyebrow">YESTERDAY POSTCARD</view>
+      <view class="recap-title">昨天的食光已装帧收藏</view>
+      <view class="recap-body">共记录 {{yesterdayRecap.recordedMeals}} 餐美味，点开翻阅昨日手账海报</view>
     </view>
-    <image class="ui-icon recap-arrow" src="/assets/icons/chevron-right.svg" mode="aspectFit" aria-hidden="true" />
+    <view class="recap-go">翻阅 ›</view>
   </view>
 
+  <!-- Section Heading with View Switcher & AI Style Capsule -->
   <view class="section-heading">
     <view class="section-title-group">
       <view class="section-title">今天吃了什么</view>
-      <view wx:if="{{hasRecords}}" class="today-recap-link tap-target" hover-class="tap-soft" bindtap="openTodayRecap" aria-role="button" aria-label="查看今日食光拼贴">
-        <text>今日拼贴</text>
-        <image class="mini-chevron" src="/assets/icons/chevron-right.svg" mode="aspectFit" aria-hidden="true" />
-      </view>
+      <view class="count-badge">{{recordedCount}}/4</view>
     </view>
-    <view class="style-pill tap-target" hover-class="tap-soft" bindtap="switchQuickStyle" aria-role="button" aria-label="{{canStylize ? '当前默认风格：' + currentStyle + '，点击切换' : '当前为原图模式，点击配置 AI 画风'}}">
-      <text class="style-dot">{{canStylize ? '✦' : '◇'}}</text>
-      <text>{{canStylize ? currentStyle + '风' : '原图模式'}}</text>
-      <text class="style-caret">▾</text>
+    <view class="heading-controls">
+      <view class="view-toggle" aria-role="tablist" aria-label="切换视图排版">
+        <view class="view-btn {{viewMode === 'grid' ? 'active' : ''}} tap-target" data-mode="grid" bindtap="switchViewMode" hover-class="tap-soft" aria-role="tab" aria-selected="{{viewMode === 'grid'}}">宫格</view>
+        <view class="view-btn {{viewMode === 'timeline' ? 'active' : ''}} tap-target" data-mode="timeline" bindtap="switchViewMode" hover-class="tap-soft" aria-role="tab" aria-selected="{{viewMode === 'timeline'}}">手账流</view>
+      </view>
+      <view class="style-pill tap-target" hover-class="tap-soft" bindtap="switchQuickStyle" aria-role="button" aria-label="{{canStylize ? '当前默认风格：' + currentStyle + '，点击切换' : '当前为原图模式，点击配置 AI 画风'}}">
+        <text class="style-dot">{{canStylize ? '✦' : '◇'}}</text>
+        <text>{{canStylize ? currentStyle + '风' : '原图'}}</text>
+        <text class="style-caret">▾</text>
+      </view>
     </view>
   </view>
 
-  <view class="slot-list is-grid {{hasRecords ? 'has-records' : ''}}">
+  <!-- Adaptive Meal Slots (Polaroid Grid or Editorial Timeline) -->
+  <view class="slot-list is-grid {{viewMode === 'timeline' ? 'is-timeline' : ''}} {{hasRecords ? 'has-records' : ''}}">
     <view wx:for="{{slots}}" wx:for-item="slot" wx:key="key" class="meal-card meal-{{slot.key}} {{slot.record ? 'filled' : 'empty'}}">
+      <!-- Filled Meal Card -->
       <view wx:if="{{slot.record}}" class="record-row tap-card" hover-class="tap-card-active" bindtap="openDetail" data-id="{{slot.record.id}}" aria-role="button" aria-label="查看{{slot.label}}详情">
-        <view class="record-image-wrap">
-          <image class="meal-image" src="{{slot.imageSource}}" mode="aspectFill" />
-          <view wx:if="{{slot.hasStylized}}" class="style-badge">{{slot.record.style}}</view>
+        <view class="polaroid-frame">
+          <view class="record-image-wrap">
+            <image class="meal-image" src="{{slot.imageSource}}" mode="aspectFill" />
+            <!-- Mood Stamp Chip (Top Left) -->
+            <view
+              class="mood-float-chip {{slot.moodMeta ? 'has-mood' : 'add-mood'}} tap-target"
+              hover-class="tap-soft"
+              hover-stop-propagation="{{true}}"
+              catchtap="openQuickStamp"
+              data-slot="{{slot}}"
+              aria-role="button"
+              aria-label="给{{slot.label}}贴心情印章"
+            >
+              <text wx:if="{{slot.moodMeta}}">{{slot.moodMeta.emoji}} {{slot.moodMeta.label}}</text>
+              <text wx:else>＋ 心情</text>
+            </view>
+            <!-- Favorite Heart Button (Top Right) -->
+            <view
+              class="fav-float-btn {{slot.record.favorite ? 'is-fav' : ''}} tap-target"
+              hover-class="tap-soft"
+              hover-stop-propagation="{{true}}"
+              catchtap="toggleCardFavorite"
+              data-id="{{slot.record.id}}"
+              aria-role="button"
+              aria-label="{{slot.record.favorite ? '取消偏爱' : '标记偏爱这餐'}}"
+            >
+              <image class="fav-icon" src="/assets/icons/{{slot.record.favorite ? 'heart-filled' : 'heart'}}.svg" mode="aspectFit" aria-hidden="true" />
+            </view>
+            <!-- AI Style / Processing Badge (Bottom Left) -->
+            <view wx:if="{{slot.hasStylized}}" class="style-badge">✦ {{slot.record.style}}风</view>
+            <view wx:elif="{{slot.record.stylizationTask.status === 'processing'}}" class="style-badge is-drawing">🎨 绘制中…</view>
+          </view>
         </view>
+
         <view class="record-copy">
           <view class="record-heading">
-            <view class="record-title">{{slot.label}}</view>
-            <view class="more-button tap-target" hover-class="tap-soft" catchtap="showRecordActions" data-slot="{{slot}}" aria-role="button" aria-label="{{slot.label}}更多操作"><image class="ui-icon" src="/assets/icons/more.svg" mode="aspectFit" aria-hidden="true" /></view>
+            <view class="record-title-wrap">
+              <text class="slot-pill pill-{{slot.key}}">{{slot.label}}</text>
+              <text class="record-title">{{slot.record.title || slot.label + '食光'}}</text>
+            </view>
+            <view class="more-button tap-target" hover-class="tap-soft" hover-stop-propagation="{{true}}" catchtap="showRecordActions" data-slot="{{slot}}" aria-role="button" aria-label="{{slot.label}}更多操作">
+              <image class="ui-icon" src="/assets/icons/more.svg" mode="aspectFit" aria-hidden="true" />
+            </view>
           </view>
+
+          <view wx:if="{{slot.sceneMetas.length}}" class="card-tag-row">
+            <text wx:for="{{slot.sceneMetas}}" wx:for-item="sc" wx:key="key" class="mini-scene-tag">{{sc.emoji}} {{sc.label}}</text>
+          </view>
+
           <view wx:if="{{slot.record.note}}" class="record-note-snippet">“{{slot.record.note}}”</view>
+
           <view wx:for="{{slot.statusLines}}" wx:for-item="line" wx:key="text" class="status-line status-{{line.state}}">
-            <text class="status-mark">{{line.state === 'complete' || line.state === 'saved' ? '✓' : (line.state === 'failed' ? '!' : '·')}}</text><text>{{line.text}}</text>
+            <text class="status-mark">{{line.state === 'complete' || line.state === 'saved' ? '✓' : (line.state === 'failed' ? '!' : '·')}}</text>
+            <text>{{line.text}}</text>
           </view>
-          <view wx:if="{{slot.record.isMock}}" class="mock-note">本地模拟</view>
         </view>
       </view>
+
+      <!-- Empty Meal Card -->
       <view wx:else class="empty-row tap-card" hover-class="tap-card-active" bindtap="chooseSource" data-slot="{{slot}}" aria-role="button" aria-label="点击记录{{slot.label}}">
         <view class="meal-art-shell" aria-hidden="true">
+          <view class="art-halo"></view>
+          <view class="time-window-badge">{{slot.timeHint}}</view>
           <image wx:if="{{slot.key === 'breakfast'}}" class="meal-illustration" src="/assets/meal-breakfast.png" mode="aspectFit" />
           <image wx:elif="{{slot.key === 'lunch'}}" class="meal-illustration" src="/assets/meal-lunch.png" mode="aspectFit" />
           <image wx:elif="{{slot.key === 'dinner'}}" class="meal-illustration" src="/assets/meal-dinner.png" mode="aspectFit" />
           <image wx:else class="meal-illustration" src="/assets/meal-late-night.png" mode="aspectFit" />
         </view>
         <view class="empty-meta">
-          <view class="slot-name">{{slot.label}}</view>
-          <view class="empty-prompt"><text class="plus">＋</text><text>点击记录{{slot.label}}</text></view>
+          <view class="empty-title-row">
+            <view class="slot-name">{{slot.label}}</view>
+            <text class="slot-emoji">{{slot.emoji}}</text>
+          </view>
+          <view class="slot-tagline">{{slot.tagline}}</view>
+          <view class="empty-prompt">
+            <text class="plus">＋</text>
+            <text>点击记录{{slot.label}}</text>
+          </view>
         </view>
       </view>
     </view>
   </view>
+
+  <!-- Interactive Daily Hydration / Tea & Coffee Coaster -->
+  <view class="hydration-card">
+    <view class="hydration-head">
+      <view class="hydration-title-group">
+        <view class="hydration-title">{{dailyLog.drinkEmoji}} 今日饮水与茶咖</view>
+        <view class="hydration-sub">{{dailyLog.drinkLabel}} · 已记 {{dailyLog.cups}} 杯</view>
+      </view>
+      <view class="drink-switcher">
+        <view
+          wx:for="{{drinkTypes}}"
+          wx:key="key"
+          class="drink-chip {{dailyLog.drinkType === item.key ? 'active' : ''}} tap-target"
+          hover-class="tap-soft"
+          data-drink="{{item.key}}"
+          bindtap="switchDrinkType"
+          aria-role="button"
+          aria-label="切换饮品为{{item.label}}"
+          aria-pressed="{{dailyLog.drinkType === item.key}}"
+        >
+          <text>{{item.emoji}}</text>
+        </view>
+      </view>
+    </view>
+
+    <view class="cups-row">
+      <view
+        wx:for="{{cupSlots}}"
+        wx:key="cupNumber"
+        class="cup-cell {{item.filled ? 'is-filled' : ''}} tap-target"
+        hover-class="tap-soft"
+        data-cup="{{item.cupNumber}}"
+        bindtap="tapCupSlot"
+        aria-role="button"
+        aria-label="记录第{{item.cupNumber}}杯{{dailyLog.drinkLabel}}"
+      >
+        <text class="cup-glyph">{{item.filled ? dailyLog.drinkEmoji : '○'}}</text>
+        <text class="cup-num">{{item.cupNumber}}</text>
+      </view>
+    </view>
+
+    <view class="hydration-bar-track">
+      <view class="hydration-bar-fill" style="width: {{(dailyLog.cups / dailyLog.maxCups) * 100}}%;"></view>
+    </view>
+  </view>
+
+  <!-- Gentle Dietary Inspiration Card -->
+  <view class="gentle-hint-card">
+    <view class="gentle-hint-icon" aria-hidden="true">{{gentleHint.icon}}</view>
+    <view class="gentle-hint-copy">
+      <view class="gentle-hint-title">{{gentleHint.title}}</view>
+      <view class="gentle-hint-body">{{gentleHint.body}}</view>
+    </view>
+  </view>
+
+  <!-- Modal 1: "What to Eat Today" Inspiration Roulette Sheet -->
+  <block wx:if="{{showInspirationSheet}}">
+    <view class="sheet-mask" bindtap="closeInspirationSheet"></view>
+    <view class="sheet-panel">
+      <view class="sheet-grabber"></view>
+      <view class="sheet-header">
+        <view class="sheet-title">🎲 食光灵感签筒</view>
+        <view class="sheet-close tap-target" hover-class="tap-soft" bindtap="closeInspirationSheet">✕</view>
+      </view>
+      <view class="inspire-slot-tabs">
+        <view
+          wx:for="{{slots}}"
+          wx:for-item="s"
+          wx:key="key"
+          class="inspire-tab {{inspirationSlotKey === s.key ? 'active' : ''}} tap-target"
+          hover-class="tap-soft"
+          data-slot-key="{{s.key}}"
+          bindtap="switchInspirationSlot"
+        >{{s.emoji}} {{s.label}}</view>
+      </view>
+      <view wx:if="{{currentInspiration}}" class="inspire-fortune-card">
+        <view class="fortune-tag">{{currentInspiration.tag}}</view>
+        <view class="fortune-emoji">{{currentInspiration.emoji}}</view>
+        <view class="fortune-title">{{currentInspiration.title}}</view>
+        <view class="fortune-desc">{{currentInspiration.desc}}</view>
+      </view>
+      <view class="inspire-actions">
+        <view class="inspire-btn ghost tap-target" hover-class="tap-soft" bindtap="rerollInspiration">↻ 再抽一支</view>
+        <view class="inspire-btn primary tap-target" hover-class="tap-soft" bindtap="recordFromInspiration">去拍{{currentInspiration.slotLabel}}</view>
+      </view>
+    </view>
+  </block>
+
+  <!-- Modal 2: Quick Mood & Scene Stamp Sheet -->
+  <block wx:if="{{quickStampRecord}}">
+    <view class="sheet-mask" bindtap="closeQuickStamp"></view>
+    <view class="sheet-panel">
+      <view class="sheet-grabber"></view>
+      <view class="sheet-header">
+        <view class="sheet-title">给{{quickStampLabel}}盖枚手账印章</view>
+        <view class="sheet-close tap-target" hover-class="tap-soft" bindtap="closeQuickStamp">完成</view>
+      </view>
+
+      <view class="stamp-group-label">餐食小标题（选填）</view>
+      <view class="quick-title-box">
+        <input
+          class="quick-title-input"
+          type="text"
+          maxlength="28"
+          placeholder="例如：街角桂花拿铁 & 太阳蛋吐司"
+          placeholder-style="color: #A89F96; font-size: 26rpx;"
+          value="{{quickTitleDraft}}"
+          bindinput="onQuickTitleInput"
+        />
+      </view>
+
+      <view class="stamp-group-label">此刻心情贴纸</view>
+      <view class="stamp-chip-grid">
+        <view
+          wx:for="{{moodOptions}}"
+          wx:key="key"
+          class="stamp-option {{quickStampRecord.mood === item.key ? 'selected' : ''}} tap-target"
+          hover-class="tap-soft"
+          data-mood="{{item.key}}"
+          bindtap="selectQuickMood"
+        >
+          <text>{{item.emoji}}</text>
+          <text>{{item.label}}</text>
+        </view>
+      </view>
+
+      <view class="stamp-group-label">用餐场景（可多选）</view>
+      <view class="stamp-chip-grid">
+        <view
+          wx:for="{{sceneOptions}}"
+          wx:key="key"
+          class="stamp-option {{item.selected ? 'selected' : ''}} tap-target"
+          hover-class="tap-soft"
+          data-scene="{{item.key}}"
+          bindtap="toggleQuickScene"
+        >
+          <text>{{item.emoji}}</text>
+          <text>{{item.label}}</text>
+        </view>
+      </view>
+
+      <view class="inspire-actions">
+        <view class="inspire-btn primary tap-target" hover-class="tap-soft" bindtap="saveQuickStamp">保存印章 ♡</view>
+      </view>
+    </view>
+  </block>
 </view>

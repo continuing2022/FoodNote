@@ -63,10 +63,6 @@
   color: var(--brand);
 }
 
-.style-card-pressed {
-  opacity: .7;
-}
-
 .style-art {
   position: relative;
   width: 108rpx;
@@ -549,10 +545,6 @@
   width: 24rpx;
   height: 24rpx;
   margin-left: 4rpx;
-}
-
-.privacy-link-pressed {
-  opacity: .65;
 }
 
 .privacy-list {

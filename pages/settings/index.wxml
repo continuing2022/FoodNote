@@ -10,10 +10,10 @@
       <view
         wx:for="{{styles}}"
         wx:key="name"
-        class="style-card style-{{item.visual}} {{selectedStyle === item.name ? 'selected' : ''}}"
+        class="style-card style-{{item.visual}} {{selectedStyle === item.name ? 'selected' : ''}} tap-card"
         data-style="{{item.name}}"
         bindtap="chooseStyle"
-        hover-class="style-card-pressed"
+        hover-class="tap-card-active"
         aria-role="radio"
         aria-checked="{{selectedStyle === item.name}}"
         aria-label="选择{{item.name}}风格"
@@ -128,7 +128,7 @@
       <view class="section-heading-main">
         <view class="section-title">隐私与数据</view>
       </view>
-      <view class="privacy-link" bindtap="showPrivacy" hover-class="privacy-link-pressed" aria-role="button" aria-label="查看隐私与数据说明">
+      <view class="privacy-link tap-target" bindtap="showPrivacy" hover-class="tap-soft" aria-role="button" aria-label="查看隐私与数据说明">
         查看说明<image class="ui-icon" src="/assets/icons/chevron-right.svg" mode="aspectFit" aria-hidden="true" />
       </view>
     </view>

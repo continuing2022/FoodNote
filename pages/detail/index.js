@@ -10,17 +10,40 @@ const SLOT_LABELS = {
   lateNight: '夜宵'
 }
 
+const STYLE_CHOICES = [
+  { name: '插画', emoji: '🎨' },
+  { name: '黏土', emoji: '🧸' },
+  { name: '漫画', emoji: '📖' }
+]
+
+function formatRecordTime(ts) {
+  const d = new Date(Number(ts) || Date.now())
+  const hh = String(d.getHours()).padStart(2, '0')
+  const mm = String(d.getMinutes()).padStart(2, '0')
+  return `${hh}:${mm}`
+}
+
 Page({
   data: {
     record: null,
+    moodMeta: null,
     dateLabel: '',
+    timeText: '',
     slotLabel: '',
     statusBarHeight: 20,
     showOriginal: false,
+    holdingOriginal: false,
     canStylize: false,
     noteEditing: false,
+    titleDraft: '',
     noteDraft: '',
-    maxNoteLength: mealService.MAX_NOTE_LENGTH
+    maxTitleLength: mealService.MAX_TITLE_LENGTH,
+    maxNoteLength: mealService.MAX_NOTE_LENGTH,
+    styleChoices: STYLE_CHOICES,
+    moodOptions: mealService.MOOD_OPTIONS,
+    sceneOptions: [],
+    foodOptions: [],
+    notePrompts: mealService.NOTE_PROMPTS
   },
 
   onLoad(query) {
@@ -41,10 +64,14 @@ Page({
   },
 
   onUnload() {
-    if (this.data.noteEditing) {
-      const trimmed = String(this.data.noteDraft || '').slice(0, mealService.MAX_NOTE_LENGTH)
-      if (this.data.record && trimmed !== (this.data.record.note || '')) {
-        processingService.updateNote(this.recordId, trimmed)
+    if (this.data.noteEditing && this.data.record) {
+      const trimmedNote = String(this.data.noteDraft || '').slice(0, mealService.MAX_NOTE_LENGTH)
+      const trimmedTitle = String(this.data.titleDraft || '').trim().slice(0, mealService.MAX_TITLE_LENGTH)
+      if (trimmedNote !== (this.data.record.note || '') || trimmedTitle !== (this.data.record.title || '')) {
+        processingService.updateRecordMeta(this.recordId, {
+          title: trimmedTitle,
+          note: trimmedNote
+        })
       }
     }
   },
@@ -61,15 +88,29 @@ Page({
     const record = mealService.getRecordById(this.recordId)
     if (!record) return wx.navigateBack()
     const hasStylized = record.stylizationTask.status === 'completed' && Boolean(record.stylizedImage)
+    const sceneSet = new Set(record.sceneTags || [])
+    const foodSet = new Set(record.foodTags || [])
+
     const nextData = {
       record,
+      moodMeta: mealService.getMoodMeta(record.mood),
       canStylize: processingService.canStylize(),
       dateLabel: displayDate(record.dateKey),
+      timeText: formatRecordTime(record.createdAt),
       slotLabel: SLOT_LABELS[record.slotKey] || '餐食详情',
-      showOriginal: hasStylized ? this.data.showOriginal : true
+      showOriginal: hasStylized ? this.data.showOriginal : true,
+      sceneOptions: mealService.SCENE_OPTIONS.map((item) => ({
+        ...item,
+        selected: sceneSet.has(item.key)
+      })),
+      foodOptions: mealService.FOOD_TAG_OPTIONS.map((item) => ({
+        ...item,
+        selected: foodSet.has(item.key)
+      }))
     }
     if (!this.data.noteEditing) {
       nextData.noteDraft = record.note || ''
+      nextData.titleDraft = record.title || ''
     }
     this.setData(nextData)
   },
@@ -81,6 +122,80 @@ Page({
       return record.imagePath
     }
     return record.stylizedImage
+  },
+
+  startHoldOriginal() {
+    if (!this.data.record || this.data.record.stylizationTask.status !== 'completed') return
+    this.setData({ holdingOriginal: true })
+  },
+
+  endHoldOriginal() {
+    if (this.data.holdingOriginal) {
+      this.setData({ holdingOriginal: false })
+    }
+  },
+
+  onToggleFavorite() {
+    if (!this.data.record) return
+    const updated = processingService.toggleFavorite(this.recordId)
+    this.refresh()
+    if (updated) {
+      wx.showToast({
+        title: updated.favorite ? '已收藏到我的偏爱 ♥' : '已取消偏爱',
+        icon: 'none'
+      })
+    }
+  },
+
+  toggleMood(event) {
+    const { mood } = event.currentTarget.dataset
+    if (!this.data.record || !mood) return
+    const nextMood = this.data.record.mood === mood ? '' : mood
+    processingService.updateRecordMeta(this.recordId, { mood: nextMood })
+    this.refresh()
+  },
+
+  toggleScene(event) {
+    const { scene } = event.currentTarget.dataset
+    if (!this.data.record || !scene) return
+    const set = new Set(this.data.record.sceneTags || [])
+    if (set.has(scene)) {
+      set.delete(scene)
+    } else if (set.size < 3) {
+      set.add(scene)
+    } else {
+      wx.showToast({ title: '最多选择 3 个餐桌场景', icon: 'none' })
+      return
+    }
+    processingService.updateRecordMeta(this.recordId, { sceneTags: Array.from(set) })
+    this.refresh()
+  },
+
+  toggleFoodTag(event) {
+    const { food } = event.currentTarget.dataset
+    if (!this.data.record || !food) return
+    const set = new Set(this.data.record.foodTags || [])
+    if (set.has(food)) {
+      set.delete(food)
+    } else {
+      set.add(food)
+    }
+    processingService.updateRecordMeta(this.recordId, { foodTags: Array.from(set) })
+    this.refresh()
+  },
+
+  quickSwitchStyle(event) {
+    const { style } = event.currentTarget.dataset
+    const { record } = this.data
+    if (!record || !style) return
+    if (!processingService.canStylize()) {
+      this.guideConfigureApiKey()
+      return
+    }
+    processingService.retryStylization(this.recordId, style)
+    this.setData({ showOriginal: false })
+    this.refresh()
+    wx.showToast({ title: `正在绘制${style}风`, icon: 'none' })
   },
 
   previewHeroImage() {
@@ -113,7 +228,7 @@ Page({
           title: '需要相册权限',
           content: '开启保存图片权限后，就能把食光照片存到手机相册啦。',
           confirmText: '去开启',
-          confirmColor: '#EF625E',
+          confirmColor: '#E85D56',
           success: (res) => { if (res.confirm) wx.openSetting({}) }
         })
         return
@@ -131,7 +246,13 @@ Page({
 
   startNoteEdit() {
     const currentNote = (this.data.record && this.data.record.note) || ''
-    this.setData({ noteEditing: true, noteDraft: currentNote })
+    const currentTitle = (this.data.record && this.data.record.title) || ''
+    this.setData({ noteEditing: true, noteDraft: currentNote, titleDraft: currentTitle })
+  },
+
+  onTitleInput(event) {
+    const value = String((event.detail && event.detail.value) || '').slice(0, mealService.MAX_TITLE_LENGTH)
+    this.setData({ titleDraft: value })
   },
 
   onNoteInput(event) {
@@ -139,19 +260,34 @@ Page({
     this.setData({ noteDraft: value })
   },
 
+  applyNotePrompt(event) {
+    const { prompt } = event.currentTarget.dataset
+    if (!prompt) return
+    const existing = this.data.noteDraft ? `${this.data.noteDraft} ` : ''
+    const next = `${existing}${prompt}`.slice(0, mealService.MAX_NOTE_LENGTH)
+    this.setData({ noteDraft: next })
+  },
+
   cancelNoteEdit() {
     const currentNote = (this.data.record && this.data.record.note) || ''
-    this.setData({ noteEditing: false, noteDraft: currentNote })
+    const currentTitle = (this.data.record && this.data.record.title) || ''
+    this.setData({ noteEditing: false, noteDraft: currentNote, titleDraft: currentTitle })
   },
 
   commitNote(showToast = true) {
     const trimmed = String(this.data.noteDraft || '').slice(0, mealService.MAX_NOTE_LENGTH)
-    const previous = (this.data.record && this.data.record.note) || ''
-    processingService.updateNote(this.recordId, trimmed)
+    const trimmedTitle = String(this.data.titleDraft || '').trim().slice(0, mealService.MAX_TITLE_LENGTH)
+    const prevNote = (this.data.record && this.data.record.note) || ''
+    const prevTitle = (this.data.record && this.data.record.title) || ''
+    if (trimmedTitle !== prevTitle) {
+      processingService.updateRecordMeta(this.recordId, { title: trimmedTitle, note: trimmed })
+    } else {
+      processingService.updateNote(this.recordId, trimmed)
+    }
     this.setData({ noteEditing: false })
     this.refresh()
-    if (showToast && trimmed !== previous) {
-      wx.showToast({ title: '小记已保存', icon: 'none' })
+    if (showToast && (trimmed !== prevNote || trimmedTitle !== prevTitle)) {
+      wx.showToast({ title: '小记已保存 ♡', icon: 'none' })
     }
   },
 
@@ -170,7 +306,7 @@ Page({
       title: '尚未配置生图 API Key',
       content: '未配置密钥时默认保存高清原图。前往「设置」填写阿里千问或腾讯混元 API Key 后，即可将这餐照片转换为插画、黏土或漫画风格。',
       confirmText: '去设置',
-      confirmColor: '#EF625E',
+      confirmColor: '#E85D56',
       success: (res) => {
         if (res.confirm) wx.navigateTo({ url: '/pages/settings/index' })
       }
@@ -184,7 +320,7 @@ Page({
       this.guideConfigureApiKey()
       return
     }
-    processingService.retryStylization(this.recordId, record.style)
+    if (!processingService.retryStylization(this.recordId, record.style)) return
     this.setData({ showOriginal: false })
     this.refresh()
     wx.showToast({ title: `正在生成${record.style}风`, icon: 'none' })
@@ -193,6 +329,10 @@ Page({
   promptStyleRetry() {
     const { record } = this.data
     if (!record) return
+    if (record.isSample) {
+      wx.showToast({ title: '换成自己的照片后即可生成画风', icon: 'none' })
+      return
+    }
     if (!processingService.canStylize()) {
       this.guideConfigureApiKey()
       return
@@ -206,7 +346,7 @@ Page({
       success: (result) => {
         const chosen = styles[result.tapIndex]
         if (!chosen) return
-        processingService.retryStylization(this.recordId, chosen)
+        if (!processingService.retryStylization(this.recordId, chosen)) return
         this.setData({ showOriginal: false })
         this.refresh()
         wx.showToast({ title: `正在生成${chosen}风格`, icon: 'none' })
@@ -215,15 +355,16 @@ Page({
   },
 
   confirmReplacement() {
-    const hasNote = Boolean(this.data.record && this.data.record.note)
+    const { record } = this.data
+    const hasNote = record && !record.isSample && (record.note || record.mood)
     const willStylize = processingService.canStylize()
     wx.showModal({
       title: '替换这餐的照片？',
       content: hasNote
-        ? (willStylize ? '替换后将用新照片重新生成风格图，你写下的小记会为你保留。' : '替换后将用新照片替换当前原图，你写下的小记会为你保留。')
+        ? (willStylize ? '替换后将用新照片重新生成风格图，你写下的小记与心情印章会保留。' : '替换后将用新照片替换当前原图，你写下的小记与心情印章会保留。')
         : (willStylize ? '替换后，当前照片与风格图会被新照片重新生成的结果取代。' : '替换后将用新照片覆盖当前照片。'),
       confirmText: '继续替换',
-      confirmColor: '#EF625E',
+      confirmColor: '#E85D56',
       success: (result) => result.confirm && this.chooseReplacement()
     })
   },
@@ -251,8 +392,7 @@ Page({
       const result = processingService.createRecord({
         dateKey: previous.dateKey,
         slotKey: previous.slotKey,
-        style: previous.style,
-        note: previous.note || '',
+        style: previous.isSample ? undefined : previous.style,
         ...savedImage
       })
       this.recordId = result.record.id
@@ -274,8 +414,8 @@ Page({
   deleteRecord() {
     wx.showModal({
       title: '删除这餐？',
-      content: '这餐的照片、风格图与小记都会被删除。',
-      confirmColor: '#E8645C',
+      content: '这餐的照片、风格图、印章与小记都会被删除。',
+      confirmColor: '#E25850',
       success: (result) => {
         if (!result.confirm) return
         const record = processingService.deleteRecord(this.recordId)
@@ -288,7 +428,9 @@ Page({
   onShareAppMessage() {
     const { record, slotLabel, dateLabel } = this.data
     return {
-      title: record && record.note ? `${dateLabel}的${slotLabel}：${record.note}` : `${dateLabel}的${slotLabel}食光回忆`,
+      title: record && (record.title || record.note)
+        ? `${dateLabel}的${slotLabel}：${record.title || record.note}`
+        : `${dateLabel}的${slotLabel}食光回忆`,
       path: '/pages/home/index',
       imageUrl: this.currentImageSource() || undefined
     }

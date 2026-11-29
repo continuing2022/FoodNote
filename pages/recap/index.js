@@ -12,6 +12,13 @@ const COLLAGE_NOTES = {
   3: '一餐一饭，\n就是生活的\n小美好 ♡'
 }
 
+const POSTER_THEMES = [
+  { key: 'cream', label: '奶油' },
+  { key: 'sakura', label: '樱花' },
+  { key: 'matcha', label: '抹茶' },
+  { key: 'starlight', label: '星夜' }
+]
+
 function datePresentation(dateKey) {
   const date = fromDateKey(dateKey)
   return {
@@ -40,6 +47,8 @@ Page({
   data: {
     statusBarHeight: 20,
     navSideWidth: 52,
+    themes: POSTER_THEMES,
+    posterTheme: 'cream',
     dateKey: '',
     dateLabel: '',
     weekdayLabel: '',
@@ -54,6 +63,8 @@ Page({
     photoCount: 0,
     stylizedCount: 0,
     noteCount: 0,
+    hydrationCups: 0,
+    dayMoodSummary: [],
     dayNotes: [],
     recap: null
   },
@@ -71,6 +82,12 @@ Page({
     this.stopProcessingWatch = processingService.watchPending(() => this.refresh())
   },
 
+  switchPosterTheme(event) {
+    const { theme } = event.currentTarget.dataset
+    if (!theme) return
+    this.setData({ posterTheme: theme })
+  },
+
   refresh() {
     const recap = mealService.getDayRecap(this.dateKey)
     if (!recap.recordedMeals) return this.leavePage()
@@ -83,22 +100,31 @@ Page({
       .slice()
       .sort((a, b) => (SLOT_ORDER[a.slotKey] ?? 9) - (SLOT_ORDER[b.slotKey] ?? 9))
 
-    const records = orderedRecords.map((record, index) => ({
-      ...record,
-      slotLabel: SLOT_LABELS[record.slotKey] || '餐食',
-      imageSource: record.stylizedImage || record.imagePath,
-      photoClass: `photo-${index + 1}`
-    }))
+    const tagSet = new Set()
+    const records = orderedRecords.map((rawRecord, index) => {
+      const record = mealService.decorateRecordMeta(rawRecord)
+      if (record.moodMeta) tagSet.add(`${record.moodMeta.emoji} ${record.moodMeta.label}`)
+      ;(record.sceneMetas || []).forEach((sc) => tagSet.add(`${sc.emoji} ${sc.label}`))
+      return {
+        ...record,
+        slotLabel: SLOT_LABELS[record.slotKey] || '餐食',
+        imageSource: record.stylizedImage || record.imagePath,
+        photoClass: `photo-${index + 1}`
+      }
+    })
 
     const dayNotes = records
-      .filter((record) => Boolean(record.note && record.note.trim()))
+      .filter((record) => Boolean((record.note && record.note.trim()) || (record.title && record.title.trim())))
       .map((record) => ({
         id: record.id,
         slotLabel: record.slotLabel,
-        note: record.note.trim()
+        title: record.title ? record.title.trim() : '',
+        note: record.note ? record.note.trim() : ''
       }))
 
+    const noteCount = records.filter((record) => Boolean(record.note && record.note.trim())).length
     const stylizedCount = records.filter((record) => Boolean(record.stylizedImage)).length
+    const dailyLog = mealService.getDailyLog(this.dateKey)
 
     this.setData({
       dateKey: this.dateKey,
@@ -112,7 +138,9 @@ Page({
       collageNote: COLLAGE_NOTES[recap.recordedMeals] || '',
       photoCount: records.length,
       stylizedCount,
-      noteCount: dayNotes.length,
+      noteCount,
+      hydrationCups: dailyLog.totalCups,
+      dayMoodSummary: Array.from(tagSet).slice(0, 6),
       dayNotes,
       recap: { ...recap, records }
     })

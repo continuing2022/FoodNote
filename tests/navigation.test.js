@@ -33,18 +33,19 @@ test('missing launch routes recover to today without redirecting valid launches'
   assert.deepEqual(launches, ['/pages/home/index', '/pages/home/index'])
 })
 
-test('today and calendar are configured as real tab pages', () => {
+test('today, calendar and discover are configured as real tab pages', () => {
   const appConfig = JSON.parse(read('app.json'))
   assert.equal(appConfig.tabBar.custom, true)
   assert.deepEqual(
     appConfig.tabBar.list.map((item) => item.pagePath),
-    ['pages/home/index', 'pages/calendar/index']
+    ['pages/home/index', 'pages/calendar/index', 'pages/discover/index']
   )
 })
 
 test('tab pages use one shared custom tab bar instead of page-local navigation', () => {
   assert.doesNotMatch(read('pages/home/index.wxml'), /class="tabbar"/)
   assert.doesNotMatch(read('pages/calendar/index.wxml'), /class="tabbar"/)
+  assert.doesNotMatch(read('pages/discover/index.wxml'), /class="tabbar"/)
   assert.match(read('custom-tab-bar/index.wxml'), /切换到\{\{item\.text\}\}/)
   assert.match(read('custom-tab-bar/index.js'), /wx\.switchTab/)
 })
@@ -68,7 +69,8 @@ test('home uses the top safe area and keeps all meal slots in one adaptive grid'
   const pageRule = homeStyles.match(/\.page\s*\{([^}]*)\}/)[1]
   assert.doesNotMatch(pageRule, /(?:^|;)\s*height\s*:/)
   assert.doesNotMatch(pageRule, /overflow:\s*hidden/)
-  assert.match(homeStyles, /\.slot-list[^}]*flex-wrap:\s*wrap/)
+  assert.match(homeStyles, /\.slot-list\s*\{[^}]*grid-template-columns:\s*repeat\(2,/)
+  assert.match(homeStyles, /\.slot-list\.is-timeline\s*\{[^}]*grid-template-columns:\s*minmax/)
   for (const asset of ['meal-breakfast.png', 'meal-lunch.png', 'meal-dinner.png', 'meal-late-night.png']) {
     assert.match(homeTemplate, new RegExp(`/assets/${asset.replace('.', '\\.')}`))
   }
@@ -124,15 +126,17 @@ test('home, detail, calendar, and recap bind complete data without broken templa
   assert.match(recapJs, /dayNotes/)
 })
 
-test('all five page controllers execute user flows without runtime errors', async () => {
+test('all six page controllers execute user flows without runtime errors', async () => {
   const storage = new Map()
   const clipboard = []
   const savedPhotos = []
+  const navigation = []
+  const app = { globalData: { pendingCalendarDateKey: '' } }
   let previewed = null
   let nextActionTapIndex = 0
   let modalConfirm = true
 
-  global.getApp = () => ({ globalData: { pendingCalendarDateKey: '' } })
+  global.getApp = () => app
   global.wx = {
     getStorageSync: (k) => storage.get(k),
     setStorageSync: (k, v) => storage.set(k, JSON.parse(JSON.stringify(v))),
@@ -142,7 +146,7 @@ test('all five page controllers execute user flows without runtime errors', asyn
     showToast: () => {},
     showLoading: () => {},
     hideLoading: () => {},
-    navigateTo: () => {},
+    navigateTo: ({ url }) => navigation.push(url),
     navigateBack: () => {},
     switchTab: () => {},
     reLaunch: () => {},
@@ -191,9 +195,36 @@ test('all five page controllers execute user flows without runtime errors', asyn
     nextActionTapIndex = 1 // '黏土'
     home.switchQuickStyle()
     assert.equal(home.data.currentStyle, '黏土')
+    const selectDrink = (drink) => home.switchDrinkType({ currentTarget: { dataset: { drink } } })
+    const tapCup = (cup) => home.tapCupSlot({ currentTarget: { dataset: { cup } } })
+    const filledCups = () => home.data.cupSlots.filter((cup) => cup.filled).length
+    tapCup(4)
+    selectDrink('coffee')
+    assert.equal(filledCups(), 0)
+    tapCup(1)
+    selectDrink('tea')
+    assert.equal(filledCups(), 0)
+    tapCup(2)
+    selectDrink('water')
+    assert.equal(filledCups(), 4)
+    selectDrink('tea')
+    assert.equal(filledCups(), 2)
+    selectDrink('coffee')
+    assert.equal(filledCups(), 1)
+    assert.equal(mealService.getDailyLog(tKey).totalCups, 7)
+    home.openInspirationSheet()
+    const inspiration = home.data.currentInspiration
+    home.rerollInspiration()
+    assert.notEqual(home.data.currentInspiration.title, inspiration.title)
+    home.closeInspirationSheet()
     await home.saveImage(home.data.slots[0], 'temp-breakfast.jpg')
     assert.equal(home.data.hasRecords, true)
     const createdId = home.data.slots[0].record.id
+    home.openQuickStamp({ currentTarget: { dataset: { slot: home.data.slots[0] } } })
+    home.onQuickTitleInput({ detail: { value: '燕麦早餐' } })
+    home.selectQuickMood({ currentTarget: { dataset: { mood: 'healing' } } })
+    home.toggleQuickScene({ currentTarget: { dataset: { scene: 'homemade' } } })
+    home.saveQuickStamp()
     mealService.finishPendingRecords(Date.now() + 2000)
     home.onHide()
 
@@ -206,6 +237,8 @@ test('all five page controllers execute user flows without runtime errors', asyn
     detail.onNoteInput({ detail: { value: '热腾腾的燕麦早餐，心情很好！' } })
     detail.saveNote()
     assert.equal(detail.data.record.note, '热腾腾的燕麦早餐，心情很好！')
+    assert.equal(detail.data.record.title, '燕麦早餐')
+    assert.equal(detail.data.record.mood, 'healing')
     detail.previewHeroImage()
     assert.ok(previewed && previewed.urls.length >= 1)
     await detail.saveCurrentImage()
@@ -217,6 +250,7 @@ test('all five page controllers execute user flows without runtime errors', asyn
     detail.promptStyleRetry()
     assert.equal(detail.data.record.style, '漫画')
     mealService.finishPendingRecords(Date.now() + 2000)
+    const replacementId = detail.data.record.id
     detail.onHide()
 
     // 3. Calendar page
@@ -226,6 +260,18 @@ test('all five page controllers execute user flows without runtime errors', asyn
     assert.ok(calendar.data.monthCells.length >= 28)
     calendar.selectGridDay({ currentTarget: { dataset: { dateKey: tKey, future: false } } })
     assert.ok(calendar.data.days.some((d) => d.dateKey === tKey))
+    calendar.switchDayFilter({ currentTarget: { dataset: { filter: 'homemade' } } })
+    assert.deepEqual(calendar.data.days.map((day) => day.dateKey), [tKey])
+    calendar.switchDayFilter({ currentTarget: { dataset: { filter: 'favorite' } } })
+    assert.equal(calendar.data.showEmptyState, true)
+    calendar.chooseDate({ detail: { value: tKey } })
+    assert.equal(calendar.data.activeFilter, 'all')
+    assert.equal(calendar.data.days.find((day) => day.isSelected).hydrationCups, 7)
+    calendar.switchDayFilter({ currentTarget: { dataset: { filter: 'favorite' } } })
+    app.globalData.pendingCalendarDateKey = yKey
+    calendar.onShow()
+    assert.equal(calendar.data.activeFilter, 'all')
+    assert.equal(calendar.data.days.find((day) => day.isSelected).dateKey, yKey)
     calendar.toggleMonthGrid()
     assert.equal(calendar.data.showMonthGrid, false)
     calendar.onHide()
@@ -236,13 +282,39 @@ test('all five page controllers execute user flows without runtime errors', asyn
     recap.onShow()
     assert.equal(recap.data.photoCount, 1)
     assert.equal(recap.data.noteCount, 1)
+    assert.equal(recap.data.hydrationCups, 7)
     assert.equal(recap.data.dayNotes[0].note, '热腾腾的燕麦早餐，心情很好！')
     assert.equal(recap.data.title, '今日食光回顾')
+    recap.switchPosterTheme({ currentTarget: { dataset: { theme: 'matcha' } } })
+    assert.equal(recap.data.posterTheme, 'matcha')
     await recap.saveAllPhotos()
     assert.equal(savedPhotos.length, 2)
     recap.onHide()
 
-    // 5. Settings page (including optional AI API Key flow)
+    // 5. Discover page
+    const discover = loadPage('pages/discover/index.js')
+    discover.onLoad()
+    discover.onShow()
+    assert.equal(discover.data.insights.totalMeals, 2)
+    assert.ok(discover.data.insights.stamps.find((stamp) => stamp.key === 'chef').unlocked)
+    assert.equal(discover.data.filteredGallery.length, 2)
+    const firstMemoryId = discover.data.randomMemory.id
+    discover.shuffleMemory()
+    assert.notEqual(discover.data.randomMemory.id, firstMemoryId)
+    discover.onSearchInput({ detail: { value: ' 治愈 ' } })
+    assert.deepEqual(discover.data.filteredGallery.map((item) => item.id), [replacementId])
+    discover.switchGalleryFilter({ currentTarget: { dataset: { filter: 'favorite' } } })
+    assert.equal(discover.data.filteredGallery.length, 0)
+    mealService.toggleFavorite(replacementId)
+    discover.onShow()
+    assert.equal(discover.data.filteredGallery.length, 1)
+    discover.openRecordDetail({ currentTarget: { dataset: { id: replacementId } } })
+    assert.equal(navigation.at(-1), `/pages/detail/index?id=${replacementId}`)
+    discover.clearSearch()
+    assert.equal(discover.data.searchQuery, '')
+    discover.onHide()
+
+    // 6. Settings page (including optional AI API Key flow)
     const settings = loadPage('pages/settings/index.js')
     settings.onShow()
     assert.equal(settings.data.summary.totalMeals, 2)
@@ -263,6 +335,23 @@ test('all five page controllers execute user flows without runtime errors', asyn
     settings.confirmClearAll()
     await new Promise((resolve) => setTimeout(resolve, 20))
     assert.equal(mealService.getAllRecords().length, 0)
+
+    discover.onShow()
+    assert.equal(discover.data.randomMemory, null)
+    discover.seedDemoData()
+    assert.equal(discover.data.insights.sampleCount, 6)
+    discover.removeDemoData()
+    assert.equal(discover.data.filteredGallery.length, 0)
+    assert.equal(mealService.getAllRecords().length, 0)
+    discover.onHide()
+
+    calendar.onShow()
+    calendar.chooseDate({ detail: { value: yKey } })
+    const historicalDay = calendar.data.days.find((day) => day.isSelected)
+    await calendar.saveImage(historicalDay.slots[0], yKey, 'historical-breakfast.jpg')
+    assert.equal(mealService.getRecord(yKey, 'breakfast').imagePath, 'saved:historical-breakfast.jpg')
+    assert.equal(mealService.getRecord(tKey, 'breakfast'), null)
+    calendar.onHide()
   } finally {
     runtime.serviceMode = originalMode
   }

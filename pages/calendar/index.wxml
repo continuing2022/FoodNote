@@ -2,25 +2,56 @@
 <view class="page {{showEmptyState ? 'is-empty' : ''}}" style="--navigation-total: {{navigationTotalHeight}}px;">
   <view class="calendar-header">
     <view class="header-copy">
-      <view class="title">日历</view>
-      <view class="subtitle">每一餐，都是生活的一小段回忆{{monthRecordedDays ? ' · 本月记录 ' + monthRecordedDays + ' 天' : ''}}</view>
+      <view class="title">食光日历</view>
+      <view class="subtitle">每一餐，都是生活翻得开的温柔注脚</view>
     </view>
     <view class="header-tools">
       <view class="grid-toggle tap-target" hover-class="tap-soft" bindtap="toggleMonthGrid" aria-role="button" aria-label="{{showMonthGrid ? '收起月历概览' : '展开月历概览'}}">
         <text>{{showMonthGrid ? '收起月历' : '展开月历'}}</text>
       </view>
       <picker mode="date" value="{{selectedDateKey}}" end="{{todayKey}}" bindchange="chooseDate">
-        <view class="calendar-button tap-target" hover-class="tap-soft" aria-role="button" aria-label="快速跳转日期"><image class="ui-icon" src="/assets/icons/calendar.svg" mode="aspectFit" aria-hidden="true" /></view>
+        <view class="calendar-button tap-target" hover-class="tap-soft" aria-role="button" aria-label="快速跳转日期">
+          <image class="ui-icon" src="/assets/icons/calendar.svg" mode="aspectFit" aria-hidden="true" />
+        </view>
       </picker>
     </view>
   </view>
 
-  <view class="month-nav">
-    <view class="month-control tap-target" hover-class="tap-soft" bindtap="showPreviousMonth" aria-role="button" aria-label="上一个月"><image class="ui-icon" src="/assets/icons/chevron-left.svg" mode="aspectFit" aria-hidden="true" /></view>
-    <picker class="month-picker" mode="date" fields="month" value="{{selectedMonthKey}}-01" end="{{todayKey}}" bindchange="chooseMonth"><view class="month-label tap-target" hover-class="tap-soft">{{monthLabel}}</view></picker>
-    <view class="month-control {{canGoNextMonth ? '' : 'disabled'}} tap-target" hover-class="{{canGoNextMonth ? 'tap-soft' : ''}}" bindtap="showNextMonth" aria-role="button" aria-disabled="{{!canGoNextMonth}}" aria-label="下一个月"><image class="ui-icon" src="/assets/icons/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></view>
+  <!-- Month Switcher Bar -->
+  <view class="month-nav-row">
+    <view class="month-nav">
+      <view class="month-control tap-target" hover-class="tap-soft" bindtap="showPreviousMonth" aria-role="button" aria-label="上一个月">
+        <image class="ui-icon" src="/assets/icons/chevron-left.svg" mode="aspectFit" aria-hidden="true" />
+      </view>
+      <picker class="month-picker" mode="date" fields="month" value="{{selectedMonthKey}}-01" end="{{todayKey}}" bindchange="chooseMonth">
+        <view class="month-label tap-target" hover-class="tap-soft">{{monthLabel}} ▾</view>
+      </picker>
+      <view class="month-control {{canGoNextMonth ? '' : 'disabled'}} tap-target" hover-class="{{canGoNextMonth ? 'tap-soft' : ''}}" bindtap="showNextMonth" aria-role="button" aria-disabled="{{!canGoNextMonth}}" aria-label="下一个月">
+        <image class="ui-icon" src="/assets/icons/chevron-right.svg" mode="aspectFit" aria-hidden="true" />
+      </view>
+    </view>
+    <view wx:if="{{canGoNextMonth}}" class="jump-current-pill tap-target" hover-class="tap-soft" bindtap="jumpToCurrentMonth" aria-role="button">回本月</view>
   </view>
 
+  <!-- Monthly Metrics Ribbon -->
+  <view class="month-stats-card">
+    <view class="m-stat">
+      <view class="m-stat-val">{{monthRecordedDays}}<text>天</text></view>
+      <view class="m-stat-lbl">本月记录</view>
+    </view>
+    <view class="m-stat-div"></view>
+    <view class="m-stat">
+      <view class="m-stat-val">{{monthMealCount}}<text>餐</text></view>
+      <view class="m-stat-lbl">收藏食光</view>
+    </view>
+    <view class="m-stat-div"></view>
+    <view class="m-stat">
+      <view class="m-stat-val">{{monthFavoriteCount}}<text>餐</text></view>
+      <view class="m-stat-lbl">本月偏爱 ♥</view>
+    </view>
+  </view>
+
+  <!-- Heatmap Month Grid -->
   <view wx:if="{{showMonthGrid}}" class="month-grid-card">
     <view class="weekday-row" aria-hidden="true">
       <view wx:for="{{weekdayHeaders}}" wx:key="*this" class="weekday-cell">{{item}}</view>
@@ -30,47 +61,109 @@
         <view wx:if="{{item.empty}}" class="day-cell is-blank"></view>
         <view
           wx:else
-          class="day-cell {{item.hasRecords ? 'has-dot' : ''}} {{item.isToday ? 'is-today' : ''}} {{item.isSelected ? 'is-selected' : ''}} {{item.isFuture ? 'is-future' : 'tap-target'}}"
+          class="day-cell level-{{item.mealCount}} {{item.hasRecords ? 'has-dot' : ''}} {{item.isToday ? 'is-today' : ''}} {{item.isSelected ? 'is-selected' : ''}} {{item.isFuture ? 'is-future' : 'tap-target'}}"
           hover-class="{{item.isFuture ? '' : 'tap-soft'}}"
           data-date-key="{{item.dateKey}}"
           data-future="{{item.isFuture}}"
           bindtap="selectGridDay"
           aria-role="button"
           aria-disabled="{{item.isFuture}}"
-          aria-label="{{item.dateKey}}{{item.hasRecords ? '已有记录' : '点击补记'}}"
+          aria-label="{{item.dateKey}}{{item.hasRecords ? '已有' + item.mealCount + '餐记录' : '点击补记'}}"
         >
           <text class="day-num">{{item.day}}</text>
-          <text class="day-dot"></text>
+          <text wx:if="{{item.moodEmoji}}" class="cell-mood">{{item.moodEmoji}}</text>
+          <text wx:else class="day-dot"></text>
         </view>
       </block>
     </view>
-    <view class="grid-hint">点选任一历史日期即可回看或补记</view>
+    <view class="grid-footer">
+      <view class="legend-group" aria-hidden="true">
+        <view class="legend-item"><text class="legend-box lv0"></text><text>未记</text></view>
+        <view class="legend-item"><text class="legend-box lv1"></text><text>1-2餐</text></view>
+        <view class="legend-item"><text class="legend-box lv3"></text><text>3-4餐</text></view>
+      </view>
+      <view class="grid-hint">点任意日期回看或补记</view>
+    </view>
   </view>
 
+  <!-- Filter Chips when month has records -->
+  <scroll-view wx:if="{{monthMealCount > 0}}" class="filter-scroll" scroll-x enable-flex show-scrollbar="false">
+    <view class="filter-row">
+      <view
+        wx:for="{{filterOptions}}"
+        wx:key="key"
+        class="filter-chip {{activeFilter === item.key ? 'active' : ''}} tap-target"
+        hover-class="tap-soft"
+        data-filter="{{item.key}}"
+        bindtap="switchDayFilter"
+        aria-role="button"
+        aria-pressed="{{activeFilter === item.key}}"
+      >{{item.label}}</view>
+    </view>
+  </scroll-view>
+
+  <!-- Day Stream Cards -->
   <view wx:if="{{days.length}}" class="day-list">
     <view wx:for="{{days}}" wx:for-item="day" wx:key="dateKey" class="day-card {{day.isSelected ? 'day-card-selected' : ''}}">
       <view class="day-head">
-        <view class="day-date"><text class="day-title">{{day.dateTitle}}</text><text class="weekday">{{day.weekdayLabel}}</text></view>
-        <view wx:if="{{day.hasRecords}}" class="day-note tap-target" hover-class="tap-soft" catchtap="openRecap" data-date-key="{{day.dateKey}}" aria-role="button" aria-label="查看{{day.dateTitle}}食光回顾"><text>{{day.note}}</text><image class="note-chevron" src="/assets/icons/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></view>
-        <view wx:else class="day-note"><text>点下方卡位补记这天的食光</text></view>
+        <view class="day-date">
+          <text class="day-title">{{day.dateTitle}}</text>
+          <text class="weekday">{{day.weekdayLabel}}</text>
+          <text wx:if="{{day.hydrationCups > 0}}" class="day-water-pill">饮品 {{day.hydrationCups}} 杯</text>
+        </view>
+        <view wx:if="{{day.hasRecords}}" class="day-recap-pill tap-target" hover-class="tap-soft" catchtap="openRecap" data-date-key="{{day.dateKey}}" aria-role="button" aria-label="查看{{day.dateTitle}}食光回顾">
+          <text>✦ 当日拼贴</text>
+        </view>
+        <view wx:else class="day-note"><text>点下方卡位补记</text></view>
       </view>
+
+      <view wx:if="{{day.hasRecords}}" class="day-sub-quote">{{day.note}}</view>
+
       <view class="meal-grid">
-        <view wx:for="{{day.slots}}" wx:for-item="slot" wx:key="key" class="meal-slot {{slot.record ? 'has-record' : 'is-missing'}} tap-card" hover-class="tap-card-active" bindtap="chooseSource" data-slot="{{slot}}" data-date-key="{{day.dateKey}}" data-id="{{slot.record ? slot.record.id : ''}}" aria-role="button" aria-label="{{day.dateTitle}}{{slot.label}}，{{slot.record ? '查看记录' : '补记餐食'}}">
+        <view
+          wx:for="{{day.slots}}"
+          wx:for-item="slot"
+          wx:key="key"
+          class="meal-slot {{slot.record ? 'has-record' : 'is-missing'}} tap-card"
+          hover-class="tap-card-active"
+          bindtap="chooseSource"
+          data-slot="{{slot}}"
+          data-date-key="{{day.dateKey}}"
+          data-id="{{slot.record ? slot.record.id : ''}}"
+          aria-role="button"
+          aria-label="{{day.dateTitle}}{{slot.label}}，{{slot.record ? '查看记录' : '补记餐食'}}"
+        >
           <view class="thumb-shell">
-            <image wx:if="{{slot.record}}" class="thumb" src="{{slot.imageSource}}" mode="aspectFill" />
-            <view wx:else class="thumb placeholder placeholder-{{slot.accent}}"><image class="ui-icon" src="/assets/icons/{{slot.key === 'breakfast' ? 'sun' : (slot.key === 'lunch' ? 'bowl' : (slot.key === 'dinner' ? 'heart' : 'star'))}}.svg" mode="aspectFit" aria-hidden="true" /></view>
+            <block wx:if="{{slot.record}}">
+              <image class="thumb" src="{{slot.imageSource}}" mode="aspectFill" />
+              <text wx:if="{{slot.moodEmoji}}" class="thumb-mood">{{slot.moodEmoji}}</text>
+              <text wx:if="{{slot.record.favorite}}" class="thumb-fav">♥</text>
+            </block>
+            <view wx:else class="thumb placeholder placeholder-{{slot.accent}}">
+              <text class="placeholder-plus">＋</text>
+            </view>
           </view>
           <view class="meal-label">{{slot.label}}</view>
-          <view class="meal-status {{slot.record ? 'recorded' : ''}}"><text class="status-dot"></text>{{slot.record ? '已记录' : '未记录'}}</view>
+          <view class="meal-status {{slot.record ? 'recorded' : ''}}">
+            <text class="status-dot"></text>
+            <text class="meal-status-label">{{slot.record ? (slot.record.title || '已收藏') : '补记'}}</text>
+          </view>
         </view>
       </view>
     </view>
   </view>
 
   <view wx:if="{{showEmptyState}}" class="empty-state">
-    <view class="empty-art" aria-hidden="true"><image src="/assets/icons/bowl.svg" mode="aspectFit" /></view>
-    <view class="empty-title">从一餐开始，收藏食光</view>
-    <view class="empty-copy">这个月还没有记录，<br/>点选上方日期补记，或回到「今天」开始吧。</view>
-    <button class="today-button" hover-class="today-button-active" bindtap="backToToday">回到今天</button>
+    <view class="empty-message">
+      <view class="empty-art" aria-hidden="true"><image src="/assets/icons/bowl.svg" mode="aspectFit" /></view>
+      <view class="empty-text">
+        <view class="empty-title">{{activeFilter === 'all' ? '这个月还没有食光记录' : '没有符合筛选条件的记录'}}</view>
+        <view class="empty-copy">
+          {{activeFilter === 'all' ? '选一个日期补记，或拍下今天的一餐。' : '切换筛选标签，查看其他记录。'}}
+        </view>
+      </view>
+    </view>
+    <button wx:if="{{activeFilter === 'all'}}" class="today-button tap-target" hover-class="tap-soft" bindtap="backToToday">回到今天记一餐</button>
+    <button wx:else class="today-button ghost-btn tap-target" hover-class="tap-soft" bindtap="resetDayFilter">查看本月全部</button>
   </view>
 </view>
