@@ -24,6 +24,7 @@ test('missing launch routes recover to today without redirecting valid launches'
   const launches = []
   vm.runInNewContext(read('app.js'), {
     App: (config) => { app = config },
+    require: () => ({ flushDeleteQueue() {} }),
     wx: { reLaunch: (options) => launches.push(options.url) }
   })
   assert.deepEqual(launches, [])
@@ -86,7 +87,7 @@ test('home and calendar share one safe-area-aware brand navigation component', (
   assert.equal(calendarConfig.usingComponents['app-nav'], '/components/app-nav/index')
   assert.match(homeTemplate, /<app-nav[^>]*right-safe-width="\{\{navigationRightInset\}\}"/)
   assert.match(calendarTemplate, /<app-nav[^>]*right-safe-width="\{\{navigationRightInset\}\}"/)
-  assert.match(read('components/app-nav/index.wxml'), /食光日记[\s\S]*AI 饮食日记/)
+  assert.match(read('components/app-nav/index.wxml'), /食光日记[\s\S]*饮食日记/)
   assert.match(read('utils/navigation.js'), /getMenuButtonBoundingClientRect/)
 })
 
@@ -113,11 +114,11 @@ test('home, detail, calendar, and recap bind complete data without broken templa
   assert.match(detailWxml, /saveCurrentImage/)
 
   const settingsWxml = read('pages/settings/index.wxml')
-  assert.match(settingsWxml, /AI 画风密钥/)
-  assert.match(settingsWxml, /saveApiKey/)
+  assert.match(settingsWxml, /微信内容安全审核/)
+  assert.doesNotMatch(settingsWxml, /AI 画风密钥|saveApiKey/)
 
   const calendarJs = read('pages/calendar/index.js')
-  assert.match(calendarJs, /slot\.record\.stylizedImage \|\| slot\.record\.imagePath/)
+  assert.match(calendarJs, /slot\.record\.imagePath/)
   assert.match(calendarJs, /buildMonthGrid/)
 
   const recapJs = read('pages/recap/index.js')
@@ -133,8 +134,11 @@ test('all six page controllers execute user flows without runtime errors', async
   const navigation = []
   const app = { globalData: { pendingCalendarDateKey: '' } }
   let previewed = null
-  let nextActionTapIndex = 0
   let modalConfirm = true
+  let imageReviewStatus = 'pass'
+  let rejectText = false
+  const uploaded = []
+  const reviewedText = []
 
   global.getApp = () => app
   global.wx = {
@@ -155,8 +159,26 @@ test('all six page controllers execute user flows without runtime errors', async
     removeSavedFile: ({ success }) => success && success(),
     saveImageToPhotosAlbum: ({ filePath, success }) => { savedPhotos.push(filePath); success() },
     setClipboardData: ({ data, success }) => { clipboard.push(data); success && success() },
-    showActionSheet: ({ success }) => success && success({ tapIndex: nextActionTapIndex }),
+    showActionSheet: ({ success }) => success && success({ tapIndex: 0 }),
     showModal: ({ success }) => success && success({ confirm: modalConfirm })
+  }
+  global.wx.login = ({ success }) => success({ code: 'test-login' })
+  global.wx.uploadFile = ({ url, filePath, success }) => {
+    assert.match(url, /\/v1\/moderation\/images$/)
+    uploaded.push(filePath)
+    success({ statusCode: 202, data: JSON.stringify({ id: 'test-review', status: 'pending' }) })
+  }
+  global.wx.request = ({ url, data, success }) => {
+    if (url.endsWith('/v1/auth/wechat')) {
+      success({ statusCode: 200, data: { session: { accessToken: 'test-token', expiresAt: Date.now() + 300000 } } })
+    } else if (url.endsWith('/v1/moderation/images/test-review')) {
+      success({ statusCode: 200, data: { status: imageReviewStatus } })
+    } else if (url.endsWith('/v1/moderation/text')) {
+      reviewedText.push(data.content)
+      success(rejectText ? { statusCode: 422, data: { code: 'TEXT_REJECTED' } } : { statusCode: 204 })
+    } else {
+      assert.fail(`Unexpected request: ${url}`)
+    }
   }
 
   const runtime = require('../config/runtime')
@@ -187,32 +209,17 @@ test('all six page controllers execute user flows without runtime errors', async
     const yRec = mealService.createRecord({ dateKey: yKey, slotKey: 'dinner', imagePath: 'y-img' }).record
     mealService.finishPendingRecords(yRec.createdAt + 2000)
 
+    // Seed saved drink counts for the calendar and recap.
+    mealService.setDailyHydration(tKey, 4, 'water')
+    mealService.setDailyHydration(tKey, 1, 'coffee')
+    mealService.setDailyHydration(tKey, 2, 'tea')
+
     // 1. Home page
     const home = loadPage('pages/home/index.js')
     home.onLoad()
     home.onShow()
     assert.equal(home.data.tabEntering, false)
     assert.equal(home.data.yesterdayRecap.recordedMeals, 1)
-    nextActionTapIndex = 1 // '黏土'
-    home.switchQuickStyle()
-    assert.equal(home.data.currentStyle, '黏土')
-    const selectDrink = (drink) => home.switchDrinkType({ currentTarget: { dataset: { drink } } })
-    const tapCup = (cup) => home.tapCupSlot({ currentTarget: { dataset: { cup } } })
-    const filledCups = () => home.data.cupSlots.filter((cup) => cup.filled).length
-    tapCup(4)
-    selectDrink('coffee')
-    assert.equal(filledCups(), 0)
-    tapCup(1)
-    selectDrink('tea')
-    assert.equal(filledCups(), 0)
-    tapCup(2)
-    selectDrink('water')
-    assert.equal(filledCups(), 4)
-    selectDrink('tea')
-    assert.equal(filledCups(), 2)
-    selectDrink('coffee')
-    assert.equal(filledCups(), 1)
-    assert.equal(mealService.getDailyLog(tKey).totalCups, 7)
     home.openInspirationSheet()
     const inspiration = home.data.currentInspiration
     home.rerollInspiration()
@@ -225,7 +232,8 @@ test('all six page controllers execute user flows without runtime errors', async
     home.onQuickTitleInput({ detail: { value: '燕麦早餐' } })
     home.selectQuickMood({ currentTarget: { dataset: { mood: 'healing' } } })
     home.toggleQuickScene({ currentTarget: { dataset: { scene: 'homemade' } } })
-    home.saveQuickStamp()
+    await home.saveQuickStamp()
+    assert.ok(reviewedText.includes('燕麦早餐'))
     mealService.finishPendingRecords(Date.now() + 2000)
     home.onHide()
 
@@ -236,7 +244,7 @@ test('all six page controllers execute user flows without runtime errors', async
     assert.equal('nutrition' in detail.data.record, false)
     detail.startNoteEdit()
     detail.onNoteInput({ detail: { value: '热腾腾的燕麦早餐，心情很好！' } })
-    detail.saveNote()
+    await detail.saveNote()
     assert.equal(detail.data.record.note, '热腾腾的燕麦早餐，心情很好！')
     assert.equal(detail.data.record.title, '燕麦早餐')
     assert.equal(detail.data.record.mood, 'healing')
@@ -244,15 +252,27 @@ test('all six page controllers execute user flows without runtime errors', async
     assert.ok(previewed && previewed.urls.length >= 1)
     await detail.saveCurrentImage()
     assert.equal(savedPhotos.length, 1)
-    // Replace image preserves note
+    rejectText = true
+    detail.startNoteEdit()
+    detail.onNoteInput({ detail: { value: '应被拦截的小记' } })
+    await detail.saveNote()
+    assert.equal(mealService.getRecordById(createdId).note, '热腾腾的燕麦早餐，心情很好！')
+    assert.equal(detail.data.noteEditing, true)
+    detail.cancelNoteEdit()
+    rejectText = false
+    imageReviewStatus = 'rejected'
+    await detail.replaceImage('rejected-breakfast.jpg')
+    assert.equal(mealService.getRecordById(createdId).imagePath, 'saved:temp-breakfast.jpg')
+    imageReviewStatus = 'failed'
+    await detail.replaceImage('unavailable-breakfast.jpg')
+    assert.equal(mealService.getRecordById(createdId).imagePath, 'saved:temp-breakfast.jpg')
+    imageReviewStatus = 'pass'
     await detail.replaceImage('temp-breakfast-2.jpg')
     assert.equal(detail.data.record.note, '热腾腾的燕麦早餐，心情很好！')
-    nextActionTapIndex = 2 // '漫画'
-    detail.promptStyleRetry()
-    assert.equal(detail.data.record.style, '漫画')
-    mealService.finishPendingRecords(Date.now() + 2000)
+    assert.equal(detail.data.record.imagePath, 'saved:temp-breakfast-2.jpg')
+    assert.equal(detail.data.record.stylizationTask.status, 'skipped')
+    assert.deepEqual(uploaded.slice(0, 4), ['temp-breakfast.jpg', 'rejected-breakfast.jpg', 'unavailable-breakfast.jpg', 'temp-breakfast-2.jpg'])
     const replacementId = detail.data.record.id
-    detail.onHide()
 
     // 3. Calendar page
     const calendar = loadPage('pages/calendar/index.js')
@@ -291,7 +311,7 @@ test('all six page controllers execute user flows without runtime errors', async
     assert.equal(recap.data.posterTheme, 'matcha')
     await recap.saveAllPhotos()
     assert.equal(savedPhotos.length, 2)
-    recap.onHide()
+    assert.equal(recap.onShareAppMessage().title, '食光日记')
 
     // 5. Discover page
     const discover = loadPage('pages/discover/index.js')
@@ -319,20 +339,10 @@ test('all six page controllers execute user flows without runtime errors', async
     assert.equal(discover.data.searchQuery, '')
     discover.onHide()
 
-    // 6. Settings page (including optional AI API Key flow)
+    // 6. Settings page
     const settings = loadPage('pages/settings/index.js')
     settings.onShow()
     assert.equal(settings.data.summary.totalMeals, 2)
-    assert.equal(settings.data.aiConfig.enabled, false)
-    settings.chooseProvider({ currentTarget: { dataset: { provider: 'tokenhub' } } })
-    assert.equal(settings.data.aiConfig.provider, 'tokenhub')
-    settings.onApiKeyInput({ detail: { value: 'th-secret-key-123456' } })
-    settings.saveApiKey()
-    assert.equal(settings.data.aiConfig.enabled, true)
-    assert.equal(settings.data.aiConfig.maskedKey, 'th-s••••3456')
-    modalConfirm = true
-    settings.confirmClearApiKey()
-    assert.equal(settings.data.aiConfig.enabled, false)
     settings.exportDiarySummary()
     assert.equal(clipboard.length, 1)
     assert.match(clipboard[0], /热腾腾的燕麦早餐/)

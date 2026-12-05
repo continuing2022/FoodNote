@@ -33,37 +33,13 @@
       <view class="hero-wrap">
         <image
           class="hero-image"
-          src="{{holdingOriginal || showOriginal || record.stylizationTask.status !== 'completed' ? record.imagePath : record.stylizedImage}}"
+          src="{{record.imagePath}}"
           mode="aspectFill"
           bindtap="previewHeroImage"
           aria-role="button"
           aria-label="点击放大预览餐食图片"
         />
-        <view class="image-state state-{{record.stylizationTask.status}}">
-          <view class="state-mark" aria-hidden="true">
-            <text wx:if="{{record.stylizationTask.status === 'processing'}}" class="mini-spinner"></text>
-            <text wx:elif="{{record.stylizationTask.status === 'failed'}}">!</text>
-            <text wx:else>✦</text>
-          </view>
-          <text wx:if="{{holdingOriginal}}">对比中 · 原始照片</text>
-          <text wx:elif="{{record.stylizationTask.status === 'processing'}}">风格图绘制中 · 点图可放大</text>
-          <text wx:elif="{{record.stylizationTask.status === 'failed'}}">生成未成功 · 当前展示原图</text>
-          <text wx:elif="{{showOriginal || record.stylizationTask.status === 'skipped'}}">原始照片 · 点图放大</text>
-          <text wx:else>AI {{record.style}}风格{{record.isMock ? ' · 演示' : ''}}</text>
-        </view>
-
         <view class="hero-right-tools">
-          <view
-            wx:if="{{record.stylizationTask.status === 'completed' && !showOriginal}}"
-            class="hold-compare-pill"
-            bindtouchstart="startHoldOriginal"
-            bindtouchend="endHoldOriginal"
-            bindtouchcancel="endHoldOriginal"
-            aria-role="button"
-            aria-label="按住对比原始照片"
-          >
-            <text>按住看原图</text>
-          </view>
           <view class="save-album-pill tap-target" catchtap="saveCurrentImage" hover-class="tap-soft" aria-role="button" aria-label="保存当前图片到手机相册">
             <text>存相册</text>
           </view>
@@ -77,50 +53,6 @@
         </view>
         <text class="polaroid-stamp">SHIGUANG</text>
       </view>
-    </view>
-
-    <!-- Segmented Switcher when stylized ready -->
-    <view wx:if="{{record.stylizationTask.status === 'completed'}}" class="image-switch" aria-role="tablist" aria-label="切换餐食图片">
-      <view class="image-tab {{!showOriginal ? 'selected' : ''}} tap-target" bindtap="showStylizedImage" hover-class="tap-soft" aria-role="tab" aria-selected="{{!showOriginal}}">
-        ✦ {{record.style}}风格图
-      </view>
-      <view class="image-tab {{showOriginal ? 'selected' : ''}} tap-target" bindtap="showOriginalImage" hover-class="tap-soft" aria-role="tab" aria-selected="{{showOriginal}}">
-        原始照片
-      </view>
-    </view>
-
-    <!-- Inline Style Studio Bar -->
-    <view class="style-studio-bar">
-      <view class="studio-label">AI 画风切换</view>
-      <view class="studio-chips">
-        <view
-          wx:for="{{styleChoices}}"
-          wx:key="name"
-          class="studio-chip {{record.style === item.name && record.stylizationTask.status === 'completed' ? 'active' : ''}} tap-target"
-          hover-class="tap-soft"
-          data-style="{{item.name}}"
-          bindtap="quickSwitchStyle"
-          aria-role="button"
-        >
-          <text>{{item.emoji}} {{item.name}}</text>
-        </view>
-      </view>
-    </view>
-
-    <view wx:if="{{record.stylizationTask.status === 'processing'}}" class="status-banner processing-banner">
-      <view class="banner-icon" aria-hidden="true">🎨</view>
-      <view class="banner-copy">
-        <view class="banner-title">正在绘制这餐的{{record.style}}风格回忆</view>
-        <view class="banner-description">完成前会保留原始照片，你可以先盖枚心情印章或写下小记。</view>
-      </view>
-    </view>
-    <view wx:elif="{{record.stylizationTask.status === 'failed'}}" class="status-banner error-banner">
-      <view class="banner-icon" aria-hidden="true">!</view>
-      <view class="banner-copy">
-        <view class="banner-title">风格图暂时没有生成</view>
-        <view class="banner-description">{{record.stylizationTask.error || '处理失败，请检查密钥或稍后重试。'}}</view>
-      </view>
-      <view class="banner-action tap-target" bindtap="retryStylization" hover-class="tap-soft" aria-role="button">重试</view>
     </view>
 
     <!-- Note & Title Card -->
@@ -254,11 +186,6 @@
     <view class="action-button tap-target" bindtap="confirmReplacement" hover-class="tap-soft" aria-role="button" aria-label="替换照片">
       <image class="action-icon" src="/assets/icons/camera.svg" mode="aspectFit" aria-hidden="true" />
       <view class="action-label">替换照片</view>
-    </view>
-    <view class="action-divider"></view>
-    <view class="action-button tap-target" bindtap="promptStyleRetry" hover-class="tap-soft" aria-role="button" aria-label="生成或切换 AI 风格图">
-      <image class="action-icon" src="/assets/icons/refresh.svg" mode="aspectFit" aria-hidden="true" />
-      <view class="action-label">{{record.stylizationTask.status === 'completed' ? '换风/重绘' : 'AI 画风'}}</view>
     </view>
     <view class="action-divider"></view>
     <view class="action-button danger tap-target" bindtap="deleteRecord" hover-class="tap-soft" aria-role="button" aria-label="删除这餐">

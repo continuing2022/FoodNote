@@ -1,14 +1,14 @@
 {
   "miniprogramRoot": "",
   "projectname": "meal-diary",
-  "description": "AI 饮食日记 MVP",
+  "description": "食光日记，记录三餐与日历回顾",
   "appid": "wxef9f659e8044ace6",
   "compileType": "miniprogram",
   "setting": {
     "es6": true,
     "minified": false,
     "postcss": true,
-    "urlCheck": false,
+    "urlCheck": true,
     "babelSetting": {
       "ignore": [],
       "disablePlugins": [],
@@ -47,7 +47,35 @@
         "type": "folder"
       },
       {
+        "value": "services/ai-settings.js",
+        "type": "file"
+      },
+      {
+        "value": "services/cloud-api.js",
+        "type": "file"
+      },
+      {
+        "value": "services/processing-service.js",
+        "type": "file"
+      },
+      {
+        "value": "node_modules",
+        "type": "folder"
+      },
+      {
+        "value": "compose.yaml",
+        "type": "file"
+      },
+      {
+        "value": "shiguang-diary-server.zip",
+        "type": "file"
+      },
+      {
         "value": ".dockerignore",
+        "type": "file"
+      },
+      {
+        "value": ".env",
         "type": "file"
       },
       {

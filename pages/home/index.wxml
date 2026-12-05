@@ -68,7 +68,7 @@
   <view wx:if="{{yesterdayRecap && yesterdayRecap.recordedMeals}}" class="recap-card tap-card" hover-class="tap-card-active" bindtap="openYesterdayRecap" aria-role="button" aria-label="查看昨天的食光记录">
     <view class="recap-polaroid" aria-hidden="true">
       <view class="polaroid-tape"></view>
-      <image class="recap-photo" src="{{yesterdayRecap.records[0].stylizedImage || yesterdayRecap.records[0].imagePath}}" mode="aspectFill" />
+      <image class="recap-photo" src="{{yesterdayRecap.records[0].imagePath}}" mode="aspectFill" />
     </view>
     <view class="recap-copy">
       <view class="recap-eyebrow">YESTERDAY POSTCARD</view>
@@ -78,7 +78,7 @@
     <view class="recap-go">翻阅 ›</view>
   </view>
 
-  <!-- Section Heading with View Switcher & AI Style Capsule -->
+  <!-- Section Heading with View Switcher -->
   <view class="section-heading">
     <view class="section-title-group">
       <view class="section-title">今天吃了什么</view>
@@ -88,11 +88,6 @@
       <view class="view-toggle" aria-role="tablist" aria-label="切换视图排版">
         <view class="view-btn {{viewMode === 'grid' ? 'active' : ''}} tap-target" data-mode="grid" bindtap="switchViewMode" hover-class="tap-soft" aria-role="tab" aria-selected="{{viewMode === 'grid'}}">宫格</view>
         <view class="view-btn {{viewMode === 'timeline' ? 'active' : ''}} tap-target" data-mode="timeline" bindtap="switchViewMode" hover-class="tap-soft" aria-role="tab" aria-selected="{{viewMode === 'timeline'}}">手账流</view>
-      </view>
-      <view class="style-pill tap-target" hover-class="tap-soft" bindtap="switchQuickStyle" aria-role="button" aria-label="{{canStylize ? '当前默认风格：' + currentStyle + '，点击切换' : '当前为原图模式，点击配置 AI 画风'}}">
-        <text class="style-dot">{{canStylize ? '✦' : '◇'}}</text>
-        <text>{{canStylize ? currentStyle + '风' : '原图'}}</text>
-        <text class="style-caret">▾</text>
       </view>
     </view>
   </view>
@@ -130,9 +125,6 @@
             >
               <image class="fav-icon" src="/assets/icons/{{slot.record.favorite ? 'heart-filled' : 'heart'}}.svg" mode="aspectFit" aria-hidden="true" />
             </view>
-            <!-- AI Style / Processing Badge (Bottom Left) -->
-            <view wx:if="{{slot.hasStylized}}" class="style-badge">✦ {{slot.record.style}}风</view>
-            <view wx:elif="{{slot.record.stylizationTask.status === 'processing'}}" class="style-badge is-drawing">🎨 绘制中…</view>
           </view>
         </view>
 
@@ -153,10 +145,6 @@
 
           <view wx:if="{{slot.record.note}}" class="record-note-snippet">“{{slot.record.note}}”</view>
 
-          <view wx:for="{{slot.statusLines}}" wx:for-item="line" wx:key="text" class="status-line status-{{line.state}}">
-            <text class="status-mark">{{line.state === 'complete' || line.state === 'saved' ? '✓' : (line.state === 'failed' ? '!' : '·')}}</text>
-            <text>{{line.text}}</text>
-          </view>
         </view>
       </view>
 
@@ -182,60 +170,6 @@
           </view>
         </view>
       </view>
-    </view>
-  </view>
-
-  <!-- Interactive Daily Hydration / Tea & Coffee Coaster -->
-  <view class="hydration-card">
-    <view class="hydration-head">
-      <view class="hydration-title-group">
-        <view class="hydration-title">{{dailyLog.drinkEmoji}} 今日饮水与茶咖</view>
-        <view class="hydration-sub">{{dailyLog.drinkLabel}} · 已记 {{dailyLog.cups}} 杯</view>
-      </view>
-      <view class="drink-switcher">
-        <view
-          wx:for="{{drinkTypes}}"
-          wx:key="key"
-          class="drink-chip {{dailyLog.drinkType === item.key ? 'active' : ''}} tap-target"
-          hover-class="tap-soft"
-          data-drink="{{item.key}}"
-          bindtap="switchDrinkType"
-          aria-role="button"
-          aria-label="切换饮品为{{item.label}}"
-          aria-pressed="{{dailyLog.drinkType === item.key}}"
-        >
-          <text>{{item.emoji}}</text>
-        </view>
-      </view>
-    </view>
-
-    <view class="cups-row">
-      <view
-        wx:for="{{cupSlots}}"
-        wx:key="cupNumber"
-        class="cup-cell {{item.filled ? 'is-filled' : ''}} tap-target"
-        hover-class="tap-soft"
-        data-cup="{{item.cupNumber}}"
-        bindtap="tapCupSlot"
-        aria-role="button"
-        aria-label="记录第{{item.cupNumber}}杯{{dailyLog.drinkLabel}}"
-      >
-        <text class="cup-glyph">{{item.filled ? dailyLog.drinkEmoji : '○'}}</text>
-        <text class="cup-num">{{item.cupNumber}}</text>
-      </view>
-    </view>
-
-    <view class="hydration-bar-track">
-      <view class="hydration-bar-fill" style="width: {{(dailyLog.cups / dailyLog.maxCups) * 100}}%;"></view>
-    </view>
-  </view>
-
-  <!-- Gentle Dietary Inspiration Card -->
-  <view class="gentle-hint-card">
-    <view class="gentle-hint-icon" aria-hidden="true">{{gentleHint.icon}}</view>
-    <view class="gentle-hint-copy">
-      <view class="gentle-hint-title">{{gentleHint.title}}</view>
-      <view class="gentle-hint-body">{{gentleHint.body}}</view>
     </view>
   </view>
 </view>

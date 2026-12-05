@@ -21,6 +21,8 @@ function loadConfig(overrides = {}) {
     authMode: process.env.AUTH_MODE || (production ? 'wechat' : 'dev'),
     wechatAppId: process.env.WECHAT_APP_ID || '',
     wechatAppSecret: process.env.WECHAT_APP_SECRET || '',
+    wechatPushToken: process.env.WECHAT_PUSH_TOKEN || '',
+    wechatPushEncodingAesKey: process.env.WECHAT_PUSH_ENCODING_AES_KEY || '',
     tokenSecret,
     assetSigningSecret,
     databaseUrl: process.env.DATABASE_URL || '',

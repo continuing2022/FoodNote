@@ -1,5 +1,4 @@
 const mealService = require('../../services/meal-service')
-const processingService = require('../../services/processing-service')
 const { displayDate, toDateKey } = require('../../utils/date')
 const { getNavigationMetrics, syncTabPage } = require('../../utils/navigation')
 
@@ -8,13 +7,11 @@ const SLOT_LABELS = new Map(mealService.MEAL_SLOTS.map(({ key, label }) => [key,
 const GALLERY_FILTERS = [
   { key: 'all', label: '全部食光' },
   { key: 'favorite', label: '♥ 我的偏爱' },
-  { key: 'stylized', label: '✦ AI 画风' },
   { key: 'noted', label: '✍️ 有小记' }
 ]
 
 function decorateGalleryItem(raw) {
   const rec = mealService.decorateRecordMeta(raw)
-  const hasStylized = rec.stylizationTask.status === 'completed' && Boolean(rec.stylizedImage)
   const parts = String(rec.dateKey || '').split('-')
   const dateShort = parts.length === 3 ? `${Number(parts[1])}月${Number(parts[2])}日` : rec.dateKey
   return {
@@ -25,11 +22,10 @@ function decorateGalleryItem(raw) {
     moodMeta: rec.moodMeta,
     sceneMetas: rec.sceneMetas,
     foodMetas: rec.foodMetas,
-    hasStylized,
     slotLabel: SLOT_LABELS.get(rec.slotKey) || '餐食',
     dateLabel: displayDate(rec.dateKey),
     dateShort,
-    imageSource: hasStylized ? rec.stylizedImage : rec.imagePath
+    imageSource: rec.imagePath
   }
 }
 
@@ -45,7 +41,6 @@ Page({
       totalDays: 0,
       noteCount: 0,
       favoriteCount: 0,
-      stylizedCount: 0,
       sampleCount: 0,
       unlockedStampCount: 0,
       personaTitle: '初遇食光旅人',
@@ -69,14 +64,10 @@ Page({
 
   onShow() {
     this.refresh(syncTabPage(this, 2))
-    if (this.stopProcessingWatch) this.stopProcessingWatch()
-    this.stopProcessingWatch = processingService.watchPending(() => this.refresh())
   },
 
   onHide() {
     if (this.data.tabEntering) this.setData({ tabEntering: false })
-    if (this.stopProcessingWatch) this.stopProcessingWatch()
-    this.stopProcessingWatch = null
   },
 
   refresh(tabEntering = this.data.tabEntering) {
@@ -101,7 +92,6 @@ Page({
     const q = String(searchQuery || '').trim().toLowerCase()
     const filteredGallery = (this.galleryItems || []).filter((item) => {
       if (galleryFilter === 'favorite' && !item.favorite) return false
-      if (galleryFilter === 'stylized' && !item.hasStylized) return false
       if (galleryFilter === 'noted' && !(item.note && item.note.trim())) return false
       if (q) {
         const haystack = [

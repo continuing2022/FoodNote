@@ -1,6 +1,5 @@
 const mealService = require('../../services/meal-service')
 const imageStorage = require('../../services/image-storage')
-const processingService = require('../../services/processing-service')
 const { fromDateKey, toDateKey, yesterdayKey } = require('../../utils/date')
 
 const WEEKDAYS = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六']
@@ -61,7 +60,6 @@ Page({
     isAutomatic: false,
     collageNote: '',
     photoCount: 0,
-    stylizedCount: 0,
     noteCount: 0,
     hydrationCups: 0,
     dayMoodSummary: [],
@@ -78,8 +76,6 @@ Page({
 
   onShow() {
     this.refresh()
-    if (this.stopProcessingWatch) this.stopProcessingWatch()
-    this.stopProcessingWatch = processingService.watchPending(() => this.refresh())
   },
 
   switchPosterTheme(event) {
@@ -108,7 +104,7 @@ Page({
       return {
         ...record,
         slotLabel: SLOT_LABELS[record.slotKey] || '餐食',
-        imageSource: record.stylizedImage || record.imagePath,
+        imageSource: record.imagePath,
         photoClass: `photo-${index + 1}`
       }
     })
@@ -123,7 +119,6 @@ Page({
       }))
 
     const noteCount = records.filter((record) => Boolean(record.note && record.note.trim())).length
-    const stylizedCount = records.filter((record) => Boolean(record.stylizedImage)).length
     const dailyLog = mealService.getDailyLog(this.dateKey)
 
     this.setData({
@@ -137,18 +132,12 @@ Page({
       secondaryActionLabel: this.isAutomatic ? '稍后再看' : '返回',
       collageNote: COLLAGE_NOTES[recap.recordedMeals] || '',
       photoCount: records.length,
-      stylizedCount,
       noteCount,
       hydrationCups: dailyLog.totalCups,
       dayMoodSummary: Array.from(tagSet).slice(0, 6),
       dayNotes,
       recap: { ...recap, records }
     })
-  },
-
-  onHide() {
-    if (this.stopProcessingWatch) this.stopProcessingWatch()
-    this.stopProcessingWatch = null
   },
 
   leavePage() {
@@ -203,13 +192,6 @@ Page({
   },
 
   onShareAppMessage() {
-    const { dateLabel, recap } = this.data
-    const cover = recap && recap.records && recap.records[0] ? recap.records[0].imageSource : undefined
-    const count = recap ? recap.recordedMeals : 0
-    return {
-      title: `${dateLabel}的食光日记：好好吃了 ${count} 餐 ♡`,
-      path: '/pages/home/index',
-      imageUrl: cover
-    }
+    return { title: '食光日记', path: '/pages/home/index', imageUrl: '/assets/meal-lunch.png' }
   }
 })

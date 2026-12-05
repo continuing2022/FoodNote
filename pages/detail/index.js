@@ -1,6 +1,6 @@
 const mealService = require('../../services/meal-service')
 const imageStorage = require('../../services/image-storage')
-const processingService = require('../../services/processing-service')
+const diaryService = require('../../services/diary-service')
 const { displayDate } = require('../../utils/date')
 
 const SLOT_LABELS = {
@@ -9,12 +9,6 @@ const SLOT_LABELS = {
   dinner: '晚餐',
   lateNight: '夜宵'
 }
-
-const STYLE_CHOICES = [
-  { name: '插画', emoji: '🎨' },
-  { name: '黏土', emoji: '🧸' },
-  { name: '漫画', emoji: '📖' }
-]
 
 function formatRecordTime(ts) {
   const d = new Date(Number(ts) || Date.now())
@@ -31,15 +25,11 @@ Page({
     timeText: '',
     slotLabel: '',
     statusBarHeight: 20,
-    showOriginal: false,
-    holdingOriginal: false,
-    canStylize: false,
     noteEditing: false,
     titleDraft: '',
     noteDraft: '',
     maxTitleLength: mealService.MAX_TITLE_LENGTH,
     maxNoteLength: mealService.MAX_NOTE_LENGTH,
-    styleChoices: STYLE_CHOICES,
     moodOptions: mealService.MOOD_OPTIONS,
     sceneOptions: [],
     foodOptions: [],
@@ -54,51 +44,32 @@ Page({
 
   onShow() {
     this.refresh()
-    if (this.stopProcessingWatch) this.stopProcessingWatch()
-    this.stopProcessingWatch = processingService.watchPending(() => this.refresh())
-  },
-
-  onHide() {
-    if (this.stopProcessingWatch) this.stopProcessingWatch()
-    this.stopProcessingWatch = null
   },
 
   onUnload() {
-    if (this.data.noteEditing && this.data.record) {
-      const trimmedNote = String(this.data.noteDraft || '').slice(0, mealService.MAX_NOTE_LENGTH)
-      const trimmedTitle = String(this.data.titleDraft || '').trim().slice(0, mealService.MAX_TITLE_LENGTH)
-      if (trimmedNote !== (this.data.record.note || '') || trimmedTitle !== (this.data.record.title || '')) {
-        processingService.updateRecordMeta(this.recordId, {
-          title: trimmedTitle,
-          note: trimmedNote
-        })
-      }
+    if (this.data.noteEditing && !this.noteSave) {
+      const patch = { title: this.data.titleDraft, note: this.data.noteDraft }
+      diaryService.saveText(this.recordId, patch).catch((error) => diaryService.showSaveError(error, 'text'))
     }
   },
 
-  navigateBack() {
-    if (this.data.noteEditing) {
-      this.commitNote(false)
-    }
+  async navigateBack() {
+    if (this.data.noteEditing && !(await this.commitNote(false))) return
     wx.navigateBack()
   },
 
   refresh() {
-    mealService.finishPendingRecords()
     const record = mealService.getRecordById(this.recordId)
     if (!record) return wx.navigateBack()
-    const hasStylized = record.stylizationTask.status === 'completed' && Boolean(record.stylizedImage)
     const sceneSet = new Set(record.sceneTags || [])
     const foodSet = new Set(record.foodTags || [])
 
     const nextData = {
       record,
       moodMeta: mealService.getMoodMeta(record.mood),
-      canStylize: processingService.canStylize(),
       dateLabel: displayDate(record.dateKey),
       timeText: formatRecordTime(record.createdAt),
       slotLabel: SLOT_LABELS[record.slotKey] || '餐食详情',
-      showOriginal: hasStylized ? this.data.showOriginal : true,
       sceneOptions: mealService.SCENE_OPTIONS.map((item) => ({
         ...item,
         selected: sceneSet.has(item.key)
@@ -116,28 +87,12 @@ Page({
   },
 
   currentImageSource() {
-    const { record, showOriginal } = this.data
-    if (!record) return ''
-    if (showOriginal || record.stylizationTask.status !== 'completed' || !record.stylizedImage) {
-      return record.imagePath
-    }
-    return record.stylizedImage
-  },
-
-  startHoldOriginal() {
-    if (!this.data.record || this.data.record.stylizationTask.status !== 'completed') return
-    this.setData({ holdingOriginal: true })
-  },
-
-  endHoldOriginal() {
-    if (this.data.holdingOriginal) {
-      this.setData({ holdingOriginal: false })
-    }
+    return this.data.record?.imagePath || ''
   },
 
   onToggleFavorite() {
     if (!this.data.record) return
-    const updated = processingService.toggleFavorite(this.recordId)
+    const updated = mealService.toggleFavorite(this.recordId)
     this.refresh()
     if (updated) {
       wx.showToast({
@@ -151,7 +106,7 @@ Page({
     const { mood } = event.currentTarget.dataset
     if (!this.data.record || !mood) return
     const nextMood = this.data.record.mood === mood ? '' : mood
-    processingService.updateRecordMeta(this.recordId, { mood: nextMood })
+    mealService.updateRecord(this.recordId, { mood: nextMood })
     this.refresh()
   },
 
@@ -167,7 +122,7 @@ Page({
       wx.showToast({ title: '最多选择 3 个餐桌场景', icon: 'none' })
       return
     }
-    processingService.updateRecordMeta(this.recordId, { sceneTags: Array.from(set) })
+    mealService.updateRecord(this.recordId, { sceneTags: Array.from(set) })
     this.refresh()
   },
 
@@ -180,37 +135,13 @@ Page({
     } else {
       set.add(food)
     }
-    processingService.updateRecordMeta(this.recordId, { foodTags: Array.from(set) })
+    mealService.updateRecord(this.recordId, { foodTags: Array.from(set) })
     this.refresh()
-  },
-
-  quickSwitchStyle(event) {
-    const { style } = event.currentTarget.dataset
-    const { record } = this.data
-    if (!record || !style) return
-    if (!processingService.canStylize()) {
-      this.guideConfigureApiKey()
-      return
-    }
-    processingService.retryStylization(this.recordId, style)
-    this.setData({ showOriginal: false })
-    this.refresh()
-    wx.showToast({ title: `正在绘制${style}风`, icon: 'none' })
   },
 
   previewHeroImage() {
-    const { record } = this.data
-    if (!record) return
-    const current = this.currentImageSource()
-    const urls = []
-    if (record.stylizationTask.status === 'completed' && record.stylizedImage) {
-      urls.push(record.stylizedImage)
-    }
-    if (record.imagePath && !urls.includes(record.imagePath)) {
-      urls.push(record.imagePath)
-    }
-    if (!urls.length) return
-    wx.previewImage({ current, urls })
+    const image = this.currentImageSource()
+    if (image) wx.previewImage({ current: image, urls: [image] })
   },
 
   async saveCurrentImage() {
@@ -236,13 +167,6 @@ Page({
       wx.showToast({ title: (error && error.message) || '保存失败，请稍后重试', icon: 'none' })
     }
   },
-
-  showStylizedImage() {
-    if (!this.data.record || this.data.record.stylizationTask.status !== 'completed') return
-    this.setData({ showOriginal: false })
-  },
-
-  showOriginalImage() { this.setData({ showOriginal: true }) },
 
   startNoteEdit() {
     const currentNote = (this.data.record && this.data.record.note) || ''
@@ -275,24 +199,30 @@ Page({
   },
 
   commitNote(showToast = true) {
-    const trimmed = String(this.data.noteDraft || '').slice(0, mealService.MAX_NOTE_LENGTH)
-    const trimmedTitle = String(this.data.titleDraft || '').trim().slice(0, mealService.MAX_TITLE_LENGTH)
-    const prevNote = (this.data.record && this.data.record.note) || ''
-    const prevTitle = (this.data.record && this.data.record.title) || ''
-    if (trimmedTitle !== prevTitle) {
-      processingService.updateRecordMeta(this.recordId, { title: trimmedTitle, note: trimmed })
-    } else {
-      processingService.updateNote(this.recordId, trimmed)
-    }
-    this.setData({ noteEditing: false })
-    this.refresh()
-    if (showToast && (trimmed !== prevNote || trimmedTitle !== prevTitle)) {
-      wx.showToast({ title: '小记已保存 ♡', icon: 'none' })
-    }
+    if (this.noteSave) return this.noteSave
+    const patch = { title: this.data.titleDraft, note: this.data.noteDraft }
+    wx.showLoading({ title: '内容审核中', mask: true })
+    this.noteSave = (async () => {
+      try {
+        await diaryService.saveText(this.recordId, patch)
+        this.setData({ noteEditing: false })
+        this.refresh()
+        wx.hideLoading()
+        if (showToast) wx.showToast({ title: '小记已保存 ♡', icon: 'none' })
+        return true
+      } catch (error) {
+        wx.hideLoading()
+        diaryService.showSaveError(error, 'text')
+        return false
+      } finally {
+        this.noteSave = null
+      }
+    })()
+    return this.noteSave
   },
 
   saveNote() {
-    this.commitNote(true)
+    return this.commitNote()
   },
 
   onNoteBlur(event) {
@@ -301,68 +231,11 @@ Page({
     }
   },
 
-  guideConfigureApiKey() {
-    wx.showModal({
-      title: '尚未配置生图 API Key',
-      content: '未配置密钥时默认保存高清原图。前往「设置」填写阿里千问或腾讯混元 API Key 后，即可将这餐照片转换为插画、黏土或漫画风格。',
-      confirmText: '去设置',
-      confirmColor: '#E85D56',
-      success: (res) => {
-        if (res.confirm) wx.navigateTo({ url: '/pages/settings/index' })
-      }
-    })
-  },
-
-  retryStylization() {
-    const { record } = this.data
-    if (!record) return
-    if (!processingService.canStylize()) {
-      this.guideConfigureApiKey()
-      return
-    }
-    if (!processingService.retryStylization(this.recordId, record.style)) return
-    this.setData({ showOriginal: false })
-    this.refresh()
-    wx.showToast({ title: `正在生成${record.style}风`, icon: 'none' })
-  },
-
-  promptStyleRetry() {
-    const { record } = this.data
-    if (!record) return
-    if (record.isSample) {
-      wx.showToast({ title: '换成自己的照片后即可生成画风', icon: 'none' })
-      return
-    }
-    if (!processingService.canStylize()) {
-      this.guideConfigureApiKey()
-      return
-    }
-    const styles = mealService.STYLE_OPTIONS
-    const hasStylized = record.stylizationTask.status === 'completed'
-    wx.showActionSheet({
-      itemList: styles.map((name) => (
-        name === record.style && hasStylized ? `${name}风格（重绘当前）` : `生成${name}风格`
-      )),
-      success: (result) => {
-        const chosen = styles[result.tapIndex]
-        if (!chosen) return
-        if (!processingService.retryStylization(this.recordId, chosen)) return
-        this.setData({ showOriginal: false })
-        this.refresh()
-        wx.showToast({ title: `正在生成${chosen}风格`, icon: 'none' })
-      }
-    })
-  },
-
   confirmReplacement() {
-    const { record } = this.data
-    const hasNote = record && !record.isSample && (record.note || record.mood)
-    const willStylize = processingService.canStylize()
+    if (!this.data.record || this.savingPhoto) return
     wx.showModal({
       title: '替换这餐的照片？',
-      content: hasNote
-        ? (willStylize ? '替换后将用新照片重新生成风格图，你写下的小记与心情印章会保留。' : '替换后将用新照片替换当前原图，你写下的小记与心情印章会保留。')
-        : (willStylize ? '替换后，当前照片与风格图会被新照片重新生成的结果取代。' : '替换后将用新照片覆盖当前照片。'),
+      content: '新照片通过审核后将替换当前照片，小记与印章会保留。',
       confirmText: '继续替换',
       confirmColor: '#E85D56',
       success: (result) => result.confirm && this.chooseReplacement()
@@ -385,40 +258,34 @@ Page({
 
   async replaceImage(tempFilePath) {
     const previous = this.data.record
-    wx.showLoading({ title: '正在替换', mask: true })
-    let savedImage = null
+    if (!previous || this.savingPhoto) return
+    this.savingPhoto = true
+    wx.showLoading({ title: '照片审核中', mask: true })
     try {
-      savedImage = await imageStorage.saveSelectedImage(tempFilePath)
-      const result = processingService.createRecord({
-        dateKey: previous.dateKey,
-        slotKey: previous.slotKey,
-        style: previous.isSample ? undefined : previous.style,
-        ...savedImage
+      const record = await diaryService.savePhoto({
+        dateKey: previous.dateKey, slotKey: previous.slotKey,
+        expectedId: previous.id, tempFilePath
       })
-      this.recordId = result.record.id
-      await imageStorage.removeRecordFiles(result.replacedRecord)
-      this.setData({ showOriginal: false })
+      this.recordId = record.id
       this.refresh()
-      wx.showToast({
-        title: processingService.canStylize() ? '已替换，正在生成' : '照片已替换',
-        icon: 'none'
-      })
-    } catch (error) {
-      if (savedImage) await imageStorage.removeSavedFile(savedImage.imagePath, savedImage.imageManaged)
-      wx.showToast({ title: '照片替换失败，请重试', icon: 'none' })
-    } finally {
       wx.hideLoading()
+      wx.showToast({ title: '照片已替换', icon: 'none' })
+    } catch (error) {
+      wx.hideLoading()
+      diaryService.showSaveError(error, 'photo')
+    } finally {
+      this.savingPhoto = false
     }
   },
 
   deleteRecord() {
     wx.showModal({
       title: '删除这餐？',
-      content: '这餐的照片、风格图、印章与小记都会被删除。',
+      content: '这餐的照片、印章与小记都会被删除。',
       confirmColor: '#E25850',
       success: (result) => {
         if (!result.confirm) return
-        const record = processingService.deleteRecord(this.recordId)
+        const record = diaryService.deleteRecord(this.recordId)
         imageStorage.removeRecordFiles(record)
         wx.navigateBack()
       }
@@ -426,13 +293,6 @@ Page({
   },
 
   onShareAppMessage() {
-    const { record, slotLabel, dateLabel } = this.data
-    return {
-      title: record && (record.title || record.note)
-        ? `${dateLabel}的${slotLabel}：${record.title || record.note}`
-        : `${dateLabel}的${slotLabel}食光回忆`,
-      path: '/pages/home/index',
-      imageUrl: this.currentImageSource() || undefined
-    }
+    return { title: '食光日记', path: '/pages/home/index', imageUrl: '/assets/meal-lunch.png' }
   }
 })

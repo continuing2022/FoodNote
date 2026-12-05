@@ -6,6 +6,7 @@ const { createProvider } = require('./providers')
 const { createTokenHubProvider } = require('./providers/tokenhub-provider')
 const { createDashScopeProvider } = require('./providers/dashscope-provider')
 const { createAssetStore } = require('./storage')
+const { createWechatModeration } = require('./wechat-moderation')
 const persistentState = require('./db/state-store')
 const {
   createAccessToken,
@@ -18,6 +19,7 @@ const SLOTS = new Set(['breakfast', 'lunch', 'dinner', 'lateNight'])
 const STYLES = new Set(['插画', '黏土', '漫画'])
 const TASK_TYPES = new Set(['stylization'])
 const CUSTOM_AI_PROVIDERS = new Set(['tokenhub', 'dashscope'])
+const MODERATION_ID = '([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})'
 
 function appError(statusCode, code, message) {
   const error = new Error(message)
@@ -107,13 +109,15 @@ function publicBaseUrl(request, config) {
 
 function createApplication(options = {}) {
   const config = loadConfig(options.config)
-  const provider = options.provider || createProvider(config)
-  const customProviders = {
+  const legacyGenerationEnabled = !config.production
+  const provider = legacyGenerationEnabled ? (options.provider || createProvider(config)) : { name: 'disabled' }
+  const customProviders = legacyGenerationEnabled ? {
     tokenhub: (options.customProviders && options.customProviders.tokenhub) || createTokenHubProvider(config),
     dashscope: (options.customProviders && options.customProviders.dashscope) || createDashScopeProvider(config)
-  }
+  } : {}
   const assetStore = options.assetStore || createAssetStore(config)
   const databasePool = options.databasePool || null
+  const moderation = options.moderation || createWechatModeration(config, databasePool)
   const state = {
     assets: new Map(),
     uploadsByClientId: new Map(),
@@ -329,6 +333,7 @@ function createApplication(options = {}) {
   async function initialize() {
     if (!databasePool) return
     await persistentState.hydrateState(databasePool, state)
+    if (!legacyGenerationEnabled) return
     for (const meal of state.meals.values()) {
       if (meal.deleted || meal.deleting) continue
       for (const task of Object.values(meal.tasks)) {
@@ -351,7 +356,7 @@ function createApplication(options = {}) {
     return `wx_${body.openid}`
   }
 
-  async function parseUpload(request) {
+  async function parseUpload(request, requireRecord = true) {
     const body = await readBuffer(request, config.maxUploadBytes + 256 * 1024)
     let form
     try {
@@ -367,9 +372,11 @@ function createApplication(options = {}) {
     if (!file || typeof file.arrayBuffer !== 'function') throw appError(400, 'FILE_REQUIRED', '照片文件不能为空。')
     if (file.size > config.maxUploadBytes) throw appError(413, 'PAYLOAD_TOO_LARGE', '照片超过大小限制。')
     return {
-      clientRecordId: requiredString(form.get('clientRecordId'), 'clientRecordId'),
-      dateKey: requiredString(form.get('dateKey'), 'dateKey', 10),
-      slotKey: requiredString(form.get('slotKey'), 'slotKey', 20),
+      ...(requireRecord ? {
+        clientRecordId: requiredString(form.get('clientRecordId'), 'clientRecordId'),
+        dateKey: requiredString(form.get('dateKey'), 'dateKey', 10),
+        slotKey: requiredString(form.get('slotKey'), 'slotKey', 20)
+      } : {}),
       file: {
         buffer: Buffer.from(await file.arrayBuffer()),
         mimeType: String(file.type || '').toLowerCase()
@@ -384,6 +391,7 @@ function createApplication(options = {}) {
     if (method === 'GET' && url.pathname === '/health') {
       return sendJson(response, 200, {
         ok: true,
+        ...(config.production || moderation.ready ? { moderationConfigured: moderation.ready, legacyGenerationEnabled } : {}),
         provider: provider.name || 'custom',
         storage: assetStore.name || 'custom',
         ...(process.env.RENDER_GIT_COMMIT ? { revision: process.env.RENDER_GIT_COMMIT } : {}),
@@ -391,6 +399,30 @@ function createApplication(options = {}) {
         ...(typeof provider.configured === 'boolean' ? { aiConfigured: provider.configured } : {}),
         ...(databasePool ? { database: 'postgres', persistence: 'postgres' } : {})
       })
+    }
+
+    if (url.pathname === '/v1/wechat/messages' && (method === 'GET' || method === 'POST')) {
+      let reply
+      if (method === 'GET') {
+        reply = moderation.verifyEndpoint(url)
+      } else {
+        await moderation.receiveResult(url, await readJson(request, 64 * 1024))
+        reply = 'success'
+      }
+      response.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' })
+      return response.end(reply)
+    }
+
+    const mediaMatch = new RegExp(`^/v1/moderation/media/${MODERATION_ID}$`).exec(url.pathname)
+    if ((method === 'GET' || method === 'HEAD') && mediaMatch) {
+      const image = await moderation.readImage(mediaMatch[1], url)
+      response.writeHead(200, {
+        'Content-Type': image.mime_type,
+        'Content-Length': image.image_bytes.length,
+        'Cache-Control': 'private, no-store',
+        'X-Content-Type-Options': 'nosniff'
+      })
+      return response.end(method === 'HEAD' ? undefined : image.image_bytes)
     }
 
     if (method === 'POST' && url.pathname === '/v1/auth/wechat') {
@@ -429,6 +461,32 @@ function createApplication(options = {}) {
 
     const owner = parseBearer(request, config)
     if (method !== 'GET') consumeRateLimit(owner)
+
+    if (method === 'POST' && url.pathname === '/v1/moderation/images') {
+      const { file } = await parseUpload(request, false)
+      const image = validateAndSanitizeImage(file.buffer, file.mimeType, config)
+      const id = await moderation.submitImage(owner, image)
+      return sendJson(response, 202, { id, status: 'pending' })
+    }
+
+    const reviewMatch = new RegExp(`^/v1/moderation/images/${MODERATION_ID}$`).exec(url.pathname)
+    if (method === 'GET' && reviewMatch) {
+      const status = await moderation.imageStatus(owner, reviewMatch[1])
+      return sendJson(response, 200, { status })
+    }
+
+    if (method === 'POST' && url.pathname === '/v1/moderation/text') {
+      const body = await readJson(request, 4096)
+      const content = requiredString(body.content, '待审核文字', 2500)
+      await moderation.checkText(owner, content)
+      return sendEmpty(response)
+    }
+
+    if (!legacyGenerationEnabled && (
+      (method === 'POST' && ['/v1/uploads', '/v1/meals'].includes(url.pathname)) ||
+      (method === 'POST' && /^\/v1\/meals\/[^/]+\/tasks\//.test(url.pathname)) ||
+      (method === 'PATCH' && /^\/v1\/meals\/[^/]+$/.test(url.pathname))
+    )) throw appError(410, 'LEGACY_SERVICE_DISABLED', '此服务已停止。')
 
     if (method === 'POST' && url.pathname === '/v1/uploads') {
       const upload = await parseUpload(request)
@@ -589,7 +647,7 @@ function createApplication(options = {}) {
     })
   }
 
-  return { assetStore, config, databasePool, handler, initialize, state }
+  return { assetStore, config, databasePool, handler, initialize, moderation, state }
 }
 
 function createServer(options) {

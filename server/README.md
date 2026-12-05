@@ -1,14 +1,22 @@
-# 远端 API POC
+# 远端 API
 
-这是 `spec/cloud-api-contract.md` 的可执行实现，已接入腾讯云 COS、TokenHub 混元生图和可选 PostgreSQL 持久化，支持直接运行或构建容器。
+## 提审版内容安全
 
-## 当前生图接入：TokenHub
+1. 部署本目录，设置 `NODE_ENV=production`、`AUTH_MODE=wechat`、`DATABASE_URL` 和公网 HTTPS `PUBLIC_BASE_URL`。沿用该小程序的 `WECHAT_APP_ID`、`WECHAT_APP_SECRET`、`TOKEN_SECRET` 和 `ASSET_SIGNING_SECRET`。启动时会自动运行内容审核的 PostgreSQL 迁移。继续使用旧版 COS 时保留现有存储配置，以支持删除之前上传过的记录。
+2. 在服务端配置 `WECHAT_PUSH_TOKEN` 和 `WECHAT_PUSH_ENCODING_AES_KEY`。在小程序后台的消息推送配置中使用相同值，接收地址填 `PUBLIC_BASE_URL` 加 `/v1/wechat/messages`，数据格式选 JSON，消息加密选安全模式。若原本已配置其他消息接收程序，要先把它处理的事件合并到新回调。
+3. 将 `config/runtime.js` 的 API 地址加入微信小程序的 `request` 和 `uploadFile` 合法域名。确认 `/health` 显示 `moderationConfigured: true` 和 `legacyGenerationEnabled: false`。此检查只验证配置存在。
+4. 使用微信真机体验版验证首页新增和替换、日历补记、详情替换、标题和小记。照片审核通过后才写入本机。确认审核失败时保留旧记录，并验证微信真的投递了 `wxa_media_check` 回调。
+5. 在微信公众平台补选「工具 → 日历」。核对服务介绍和隐私保护指引与照片和文本审核流程一致。上传真机验收过的版本，再提交审核。
 
-旧混元平台已于 2026-09-30 停服。本项目生产默认使用 TokenHub 的 Hy-Image-3.5-preview；下文旧混元接入记录仅供历史排查，不能用于当前上线。
+提审版接口包括 `POST /v1/moderation/images`、`GET /v1/moderation/images/:id` 和 `POST /v1/moderation/text`。照片在 PostgreSQL 中临时保存，微信通过有时效的签名地址读取。审核结束清除照片字节，过期请求由服务定时清理。正式版本的本地日记仍由小程序保存。
+
+## 历史生图接入（开发环境）
+
+生产服务器关闭生图任务的创建、重试与恢复。以下 TokenHub 和旧混元配置供隔离的开发环境做历史联调。
 
 1. 在 [TokenHub API Key 管理](https://console.cloud.tencent.com/tokenhub/apikey) 创建新平台 API Key。
 2. 在 [在线推理－视觉模型](https://console.cloud.tencent.com/tokenhub/inference?regionId=1&serviceType=VISION) 开启 Hy-Image-3.5-preview 的后付费。
-3. Render 设置 `AI_PROVIDER=tokenhub`、`TOKENHUB_API_KEY`，保存并部署。COS 密钥继续用于存储，不能代替新平台 API Key。
+3. 开发服务器设置 `AI_PROVIDER=tokenhub` 和 `TOKENHUB_API_KEY`。
 4. `/health` 应返回 `provider: "tokenhub"`、`aiConfigured: true`；这代表配置就绪，真实模型调用还需通过测试照片确认。未填 Key 时 API 仍能启动，返回 `aiConfigured: false`，生图任务显示缺少配置。
 
 [官方 Hy 生图指南](https://cloud.tencent.com/document/product/1823/135745)规定新接口同步返回结果。后端使用现有后台任务等待请求，小程序继续轮询自有后端。参考照片以 Base64 发送，风格由提示词引导，生成面积为 1024×1024 档位、水印为“AI生成”，结果下载后保存回 COS。
@@ -36,7 +44,23 @@ npm start
 
 开发环境默认使用 `AUTH_MODE=dev`，把 `wx.login` code 的哈希当作隔离用户标识，只适合自动化和本地联调。服务不会自动读取 `.env` 文件；`.env.example` 只是部署平台环境变量的字段清单。
 
-## 已实现的契约
+## 单台 Linux 云服务器部署
+
+在仓库根目录使用 `compose.yaml` 一起启动 API 和 PostgreSQL。API 绑定到服务器的 `127.0.0.1:3000`，数据库通过 Docker 内网连接，数据保存在 `postgres-data` 命名卷里。
+
+首次部署时，可先用空数据库做本机健康检查。在没有 `.env` 的目录里执行以下命令，使用十六进制密码可直接拼入数据库连接串：
+
+```bash
+test -f .env || (umask 077 && printf 'NODE_ENV=development\nPOSTGRES_PASSWORD=%s\n' "$(openssl rand -hex 32)" > .env)
+docker compose up -d --build --wait
+curl -fsS http://127.0.0.1:3000/health
+```
+
+检查结果应包含 `"database":"postgres"`。首次启动数据库后，请保留 `.env` 里的 `POSTGRES_PASSWORD`，数据库镜像只在数据卷首次初始化时用它设置密码。重新创建容器时保留数据卷。
+
+上线时在同一个 `.env` 中设置下文的生产环境变量，将 `NODE_ENV` 改为 `production`。Compose 会自动设置 `PORT`、`DATABASE_URL` 和 `DATABASE_SSL`。在宿主机的反向代理上配置 HTTPS，代理目标为 `http://127.0.0.1:3000`。有旧库备份时，先恢复并核对数据，再切换小程序的 API 地址。
+
+## 历史开发契约
 
 - `POST /v1/auth/wechat`：15 分钟签名会话；生产 `wechat` 模式调用微信 `jscode2session`，AppSecret 只从服务端环境变量读取。
 - `POST /v1/uploads`：限制请求体、MIME 和图片边长；仅接收 JPEG/PNG，移除 JPEG APP1/APP13 与 PNG 文本/EXIF 块，并调用 Provider 内容安全钩子。
@@ -51,17 +75,16 @@ npm start
 
 - `NODE_ENV=production`
 - `AUTH_MODE=wechat`
-- `ALLOW_LOCAL_POC_PROVIDER=false`
-- `AI_PROVIDER=tokenhub`（生产默认值）和 `TOKENHUB_API_KEY`
 - `PUBLIC_BASE_URL=https://你的已备案API域名`
 - `WECHAT_APP_ID` 和 `WECHAT_APP_SECRET`
+- `DATABASE_URL`、`WECHAT_PUSH_TOKEN` 和 `WECHAT_PUSH_ENCODING_AES_KEY`
 - 分别随机生成的 `TOKEN_SECRET` 与 `ASSET_SIGNING_SECRET`
 - `ASSET_STORAGE=cos`
 - `COS_BUCKET`、`COS_REGION`、`COS_SECRET_ID`、`COS_SECRET_KEY` 和 `COS_KEY_PREFIX=private`
 
 其余上传、时效、限流、成本和端口参数见根目录 `.env.example`。不要把任何真实值提交到仓库，也不要把微信 AppSecret、腾讯云 SecretId/SecretKey 或混元密钥放入 `config/runtime.js`。
 
-服务在生产模式下会校验 HTTPS 公网地址、微信配置和两个至少 32 字符的签名密钥。TokenHub 缺少 API Key 时不会拖垮登录、存储等接口，而是返回未配置的健康状态和明确生图错误。只有不包含真实用户数据的隔离契约联调环境，才可以临时同时设置 `AI_PROVIDER=local` 和 `ALLOW_LOCAL_POC_PROVIDER=true`。
+服务在生产模式下会校验 HTTPS 公网地址、微信应用配置和两个至少 32 字符的签名密钥。审核接收配置缺失时，审核请求返回服务不可用。
 
 ## 历史记录：旧混元接入（已停服）
 
@@ -83,7 +106,7 @@ docker build -t meal-diary-api .
 docker run --rm -p 3000:3000 --env-file <服务端私有环境文件> meal-diary-api
 ```
 
-## 必须替换的生产边界
+## 历史生图 POC 的部署边界
 
 配置完整 COS 环境变量后，服务会自动使用私有 COS 保存原图和生成图，并为生成图签发短时下载地址；对象键按用户哈希隔离，删除餐食时会同步删除相关对象。未配置 COS 时仍使用仅供测试的内存存储。
 

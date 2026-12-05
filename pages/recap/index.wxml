@@ -124,7 +124,7 @@
       <button class="primary-button tap-target" hover-class="tap-soft" bindtap="openDateRecords">{{primaryActionLabel}}</button>
       <view class="sub-action-row">
         <view class="tool-button tap-target" hover-class="tap-soft" bindtap="saveAllPhotos" aria-role="button">存全部照片</view>
-        <button class="tool-button share-button" open-type="share" hover-class="tap-soft">分享食光海报</button>
+        <button class="tool-button share-button" open-type="share" hover-class="tap-soft">分享小程序</button>
       </view>
       <button wx:if="{{isAutomatic}}" class="secondary-button tap-target" hover-class="tap-soft" bindtap="close">{{secondaryActionLabel}}</button>
     </view>

@@ -1,4 +1,10 @@
+const diaryService = require('./services/diary-service')
+
 App({
+  onShow() {
+    diaryService.flushDeleteQueue()
+  },
+
   onPageNotFound() {
     wx.reLaunch({ url: '/pages/home/index' })
   },

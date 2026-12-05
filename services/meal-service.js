@@ -490,54 +490,6 @@ function setDailyHydration(dateKey, cups, drinkType) {
   return getDailyLog(dateKey)
 }
 
-function getDietaryGentleHint(dateKey) {
-  const records = getRecords(dateKey)
-  if (!records.length) {
-    return {
-      icon: '🌱',
-      title: '零负担食光记录',
-      body: '拍下今天任意一餐，贴一枚心情印章，把普通日常留成温暖插画。'
-    }
-  }
-  const confirmedTags = new Set()
-  records.forEach((record) => {
-    ;(record.foodTags || []).forEach((tag) => confirmedTags.add(tag))
-  })
-  if (!confirmedTags.size) {
-    return {
-      icon: '🏷️',
-      title: '可为这餐盖一枚风味印章',
-      body: '点进餐食详情勾选「蔬果 / 蛋白 / 暖汤」等印章，即可解锁温和的下一餐搭配灵感。'
-    }
-  }
-  if (!confirmedTags.has('veggie')) {
-    return {
-      icon: '🥬',
-      title: '下一餐的温柔小建议',
-      body: '今天还没标记蔬果类食物，下一餐不妨添一碟绿叶菜或清甜水果，让餐盘色彩更鲜活。'
-    }
-  }
-  if (!confirmedTags.has('protein')) {
-    return {
-      icon: '🥚',
-      title: '下一餐的温柔小建议',
-      body: '今天已品尝了清爽蔬果，下一餐可以搭配鸡蛋、豆腐或鱼虾，补充温和饱足感。'
-    }
-  }
-  if (!confirmedTags.has('soup')) {
-    return {
-      icon: '🍲',
-      title: '今日饮食色彩很丰富',
-      body: '蔬果与蛋白质都已兼顾，晚些时候来一碗清汤或热茶，肠胃会更舒坦 ♡'
-    }
-  }
-  return {
-    icon: '✨',
-    title: '今天把身体照顾得很好',
-    body: '餐盘里有菜有肉也有暖汤，不追求严苛数字，享受食物本身就是最好的生活节奏。'
-  }
-}
-
 function drawMealInspiration(preferredSlotKey, excludeTitle = '') {
   const slotKey = MEAL_INSPIRATIONS[preferredSlotKey] ? preferredSlotKey : 'lunch'
   const pool = MEAL_INSPIRATIONS[slotKey]
@@ -679,13 +631,6 @@ function getInsightsSummary() {
       title: '三餐圆满日',
       desc: '在任意一天记录满 3 餐食光',
       unlocked: hasFullDay
-    },
-    {
-      key: 'artist',
-      emoji: '🎨',
-      title: '画风魔法师',
-      desc: '拥有 AI 风格化回忆画作',
-      unlocked: stylizedCount > 0
     }
   ]
 
@@ -871,14 +816,11 @@ function formatExportText() {
     lines.push(`【${dateKey}】`)
     dayRecords.forEach((record) => {
       const slotName = slotLabels[record.slotKey] || record.slotKey
-      const modeLabel = record.stylizedImage && record.stylizationTask.status === 'completed'
-        ? `${record.style}风格`
-        : '原始照片'
       const moodMeta = getMoodMeta(record.mood)
       const favMark = record.favorite ? ' ♥' : ''
       const titlePart = record.title ? ` · ${record.title}` : ''
       const moodPart = moodMeta ? ` [${moodMeta.emoji}${moodMeta.label}]` : ''
-      lines.push(`- ${slotName}${titlePart}（${modeLabel}）${moodPart}${favMark}`)
+      lines.push(`- ${slotName}${titlePart}（原始照片）${moodPart}${favMark}`)
       if (record.note && record.note.trim()) {
         lines.push(`  小记：${record.note.trim()}`)
       }
@@ -957,7 +899,6 @@ module.exports = {
   getDailyLog,
   getDatesWithRecords,
   getDayRecap,
-  getDietaryGentleHint,
   getFoodTagMeta,
   getInsightsSummary,
   getMoodMeta,

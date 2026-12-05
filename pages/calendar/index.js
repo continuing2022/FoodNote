@@ -1,6 +1,5 @@
 const mealService = require('../../services/meal-service')
-const imageStorage = require('../../services/image-storage')
-const processingService = require('../../services/processing-service')
+const diaryService = require('../../services/diary-service')
 const { fromDateKey, toDateKey } = require('../../utils/date')
 const { getNavigationMetrics, syncTabPage } = require('../../utils/navigation')
 
@@ -91,7 +90,7 @@ function decorateSlot(slot) {
     ...slot,
     ...SLOT_PRESENTATION[slot.key],
     moodEmoji: moodMeta ? moodMeta.emoji : '',
-    imageSource: slot.record ? (slot.record.stylizedImage || slot.record.imagePath) : ''
+    imageSource: slot.record ? slot.record.imagePath : ''
   }
 }
 
@@ -165,14 +164,10 @@ Page({
     app.globalData.pendingCalendarDateKey = ''
     this.refresh(tabEntering)
     if (pendingDateKey === this.selectedDateKey) this.scrollToSelectedDay()
-    if (this.stopProcessingWatch) this.stopProcessingWatch()
-    this.stopProcessingWatch = processingService.watchPending(() => this.refresh())
   },
 
   onHide() {
     if (this.data.tabEntering) this.setData({ tabEntering: false })
-    if (this.stopProcessingWatch) this.stopProcessingWatch()
-    this.stopProcessingWatch = null
   },
 
   refresh(tabEntering = this.data.tabEntering) {
@@ -181,7 +176,6 @@ Page({
     const selectedMonthKey = this.selectedMonthKey && this.selectedMonthKey <= currentMonthKey ? this.selectedMonthKey : currentMonthKey
     const selectedDateKey = this.selectedDateKey && this.selectedDateKey <= todayKey ? this.selectedDateKey : todayKey
 
-    mealService.finishPendingRecords()
     const allMonthRecords = mealService.getAllRecords().filter(
       (rec) => rec.dateKey <= todayKey && monthKeyFrom(rec.dateKey) === selectedMonthKey
     )
@@ -324,25 +318,22 @@ Page({
   },
 
   async saveImage(slot, dateKey, tempFilePath) {
-    wx.showLoading({ title: '正在保存', mask: true })
-    let savedImage = null
+    if (this.savingPhoto) return
+    this.savingPhoto = true
+    wx.showLoading({ title: '照片审核中', mask: true })
     try {
-      savedImage = await imageStorage.saveSelectedImage(tempFilePath)
-      const result = processingService.createRecord({ dateKey, slotKey: slot.key, ...savedImage })
-      await imageStorage.removeRecordFiles(result.replacedRecord)
+      await diaryService.savePhoto({ dateKey, slotKey: slot.key, tempFilePath })
       this.selectedDateKey = dateKey
       this.selectedMonthKey = monthKeyFrom(dateKey)
       this.includeSelectedDate = true
       this.refresh()
-      wx.showToast({
-        title: processingService.canStylize() ? '补记成功，正在生成' : '补记成功，原图已保存',
-        icon: 'none'
-      })
-    } catch (error) {
-      if (savedImage) await imageStorage.removeSavedFile(savedImage.imagePath, savedImage.imageManaged)
-      wx.showToast({ title: '照片保存失败，请重试', icon: 'none' })
-    } finally {
       wx.hideLoading()
+      wx.showToast({ title: '补记成功，照片已保存', icon: 'none' })
+    } catch (error) {
+      wx.hideLoading()
+      diaryService.showSaveError(error, 'photo')
+    } finally {
+      this.savingPhoto = false
     }
   },
 

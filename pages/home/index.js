@@ -1,6 +1,5 @@
 const mealService = require('../../services/meal-service')
-const imageStorage = require('../../services/image-storage')
-const processingService = require('../../services/processing-service')
+const diaryService = require('../../services/diary-service')
 const { displayDate, toDateKey, yesterdayKey } = require('../../utils/date')
 const { getNavigationMetrics, syncTabPage } = require('../../utils/navigation')
 
@@ -66,49 +65,11 @@ function todayPresentation(date = new Date()) {
   }
 }
 
-function taskLine(task, completedText, processingText, failedText) {
-  if (task.status === 'completed') return { text: completedText, state: 'complete' }
-  if (task.status === 'failed') return { text: failedText, state: 'failed' }
-  return { text: processingText, state: 'processing' }
-}
-
 function decorateSlot(slot) {
   const presentation = SLOT_PRESENTATION[slot.key]
   if (!slot.record) return { ...slot, ...presentation }
-  const decorated = mealService.decorateRecordMeta(slot.record)
-  const hasStylized = decorated.stylizationTask.status === 'completed' && Boolean(decorated.stylizedImage)
-  const isOriginalOnly = decorated.stylizationTask.status === 'skipped'
-  const statusLines = isOriginalOnly
-    ? [{ text: '高清原图已珍藏', state: 'saved' }]
-    : [
-      taskLine(
-        decorated.stylizationTask,
-        `${decorated.style}风手账已绘好`,
-        '正在绘制风格回忆…',
-        '风格图未生成 · 已存原图'
-      )
-    ]
-  return {
-    ...slot,
-    ...presentation,
-    record: decorated,
-    moodMeta: decorated.moodMeta,
-    sceneMetas: decorated.sceneMetas,
-    hasStylized,
-    imageSource: hasStylized ? decorated.stylizedImage : decorated.imagePath,
-    statusLines
-  }
-}
-
-function buildCupSlots(dailyLog) {
-  const cupSlots = []
-  for (let i = 1; i <= dailyLog.maxCups; i += 1) {
-    cupSlots.push({
-      cupNumber: i,
-      filled: i <= dailyLog.cups
-    })
-  }
-  return cupSlots
+  const record = mealService.decorateRecordMeta(slot.record)
+  return { ...slot, ...presentation, record, moodMeta: record.moodMeta, sceneMetas: record.sceneMetas, imageSource: record.imagePath }
 }
 
 Page({
@@ -130,18 +91,12 @@ Page({
     quoteIndex: 0,
     dailyQuote: DAILY_QUOTES[0],
     viewMode: 'grid',
-    currentStyle: '插画',
-    canStylize: false,
     slots: [],
     recordedCount: 0,
     hasRecords: false,
     totalAllMeals: 0,
     sampleCount: 0,
     yesterdayRecap: null,
-    drinkTypes: mealService.DRINK_TYPES,
-    dailyLog: { cups: 0, maxCups: 8, drinkType: 'water', drinkEmoji: '💧', drinkLabel: '温水' },
-    cupSlots: [],
-    gentleHint: { icon: '🌱', title: '', body: '' },
     showInspirationSheet: false,
     inspirationSlotKey: 'lunch',
     currentInspiration: null,
@@ -160,8 +115,6 @@ Page({
     const tabEntering = syncTabPage(this, 0)
     this.openingAutomaticRecap = false
     this.refresh(tabEntering)
-    if (this.stopProcessingWatch) this.stopProcessingWatch()
-    this.stopProcessingWatch = processingService.watchPending(() => this.refresh())
     if (this.pageReady) this.scheduleAutomaticRecap()
   },
 
@@ -173,8 +126,6 @@ Page({
   onHide() {
     if (this.data.tabEntering) this.setData({ tabEntering: false })
     clearTimeout(this.recapTimer)
-    if (this.stopProcessingWatch) this.stopProcessingWatch()
-    this.stopProcessingWatch = null
   },
 
   scheduleAutomaticRecap() {
@@ -185,13 +136,10 @@ Page({
   refresh(tabEntering = this.data.tabEntering) {
     const now = new Date()
     const todayKey = toDateKey(now)
-    mealService.finishPendingRecords()
     const slots = mealService.getSlots(todayKey).map(decorateSlot)
     const recordedCount = slots.filter((slot) => Boolean(slot.record)).length
     const yesterdayRecap = mealService.getDayRecap(yesterdayKey())
     const summary = mealService.getStorageSummary()
-    const dailyLog = mealService.getDailyLog(todayKey)
-    const gentleHint = mealService.getDietaryGentleHint(todayKey)
     const pres = todayPresentation(now)
 
     this.setData({
@@ -199,17 +147,12 @@ Page({
       todayKey,
       dateLabel: displayDate(todayKey),
       ...pres,
-      currentStyle: mealService.getStylePreference(),
-      canStylize: processingService.canStylize(),
       slots,
       recordedCount,
       hasRecords: recordedCount > 0,
       totalAllMeals: summary.totalMeals,
       sampleCount: summary.sampleCount,
-      yesterdayRecap: yesterdayRecap.recordedMeals ? yesterdayRecap : null,
-      dailyLog,
-      cupSlots: buildCupSlots(dailyLog),
-      gentleHint
+      yesterdayRecap: yesterdayRecap.recordedMeals ? yesterdayRecap : null
     })
   },
 
@@ -297,7 +240,7 @@ Page({
   toggleCardFavorite(event) {
     const { id } = event.currentTarget.dataset
     if (!id) return
-    const updated = processingService.toggleFavorite(id)
+    const updated = mealService.toggleFavorite(id)
     this.refresh()
     if (updated) {
       wx.showToast({
@@ -361,33 +304,27 @@ Page({
     })
   },
 
-  saveQuickStamp() {
-    const rec = this.data.quickStampRecord
-    if (!rec) return
-    processingService.updateRecordMeta(rec.id, {
-      title: this.data.quickTitleDraft,
-      mood: rec.mood || '',
-      sceneTags: rec.sceneTags || []
-    })
-    this.setData({ quickStampRecord: null })
-    this.refresh()
-    wx.showToast({ title: '印章已盖好 ♡', icon: 'none' })
-  },
-
-  switchDrinkType(event) {
-    const { drink } = event.currentTarget.dataset
-    if (!drink || drink === this.data.dailyLog.drinkType) return
-    mealService.setDailyHydration(this.data.todayKey, undefined, drink)
-    this.refresh()
-  },
-
-  tapCupSlot(event) {
-    const cupNumber = Number(event.currentTarget.dataset.cup)
-    if (!cupNumber) return
-    const currentCups = this.data.dailyLog.cups
-    const nextCups = cupNumber === currentCups ? cupNumber - 1 : cupNumber
-    mealService.setDailyHydration(this.data.todayKey, nextCups, this.data.dailyLog.drinkType)
-    this.refresh()
+  async saveQuickStamp() {
+    const record = this.data.quickStampRecord
+    if (!record || this.savingQuickStamp) return
+    this.savingQuickStamp = true
+    wx.showLoading({ title: '内容审核中', mask: true })
+    try {
+      await diaryService.saveText(record.id, {
+        title: this.data.quickTitleDraft,
+        mood: record.mood || '',
+        sceneTags: record.sceneTags || []
+      })
+      this.setData({ quickStampRecord: null })
+      this.refresh()
+      wx.hideLoading()
+      wx.showToast({ title: '印章已盖好 ♡', icon: 'none' })
+    } catch (error) {
+      wx.hideLoading()
+      diaryService.showSaveError(error, 'text')
+    } finally {
+      this.savingQuickStamp = false
+    }
   },
 
   maybeOpenAutomaticRecap() {
@@ -398,50 +335,6 @@ Page({
     wx.navigateTo({
       url: `/pages/recap/index?dateKey=${recapDateKey}&automatic=1`,
       fail: () => { this.openingAutomaticRecap = false }
-    })
-  },
-
-  guideConfigureApiKey() {
-    wx.showModal({
-      title: '开启 AI 画风转换',
-      content: '当前未配置生图密钥，默认直接保存高清原图。前往「设置」填入阿里千问或腾讯混元 API Key 后，即可自动生成插画、黏土或漫画风回忆。',
-      confirmText: '去设置',
-      confirmColor: '#E85D56',
-      success: (res) => {
-        if (res.confirm) wx.navigateTo({ url: '/pages/settings/index' })
-      }
-    })
-  },
-
-  switchQuickStyle() {
-    if (!processingService.canStylize()) {
-      wx.showActionSheet({
-        itemList: ['去设置配置 API Key（开启 AI 画风）', '预设：插画风格', '预设：黏土风格', '预设：漫画风格'],
-        success: (result) => {
-          if (result.tapIndex === 0) {
-            wx.navigateTo({ url: '/pages/settings/index' })
-            return
-          }
-          const chosen = mealService.STYLE_OPTIONS[result.tapIndex - 1]
-          if (!chosen) return
-          mealService.setStylePreference(chosen)
-          this.setData({ currentStyle: chosen })
-          wx.showToast({ title: `已预设${chosen}风，配 Key 后生效`, icon: 'none' })
-        }
-      })
-      return
-    }
-    const styles = mealService.STYLE_OPTIONS
-    const current = mealService.getStylePreference()
-    wx.showActionSheet({
-      itemList: styles.map((name) => (name === current ? `${name}风格（当前默认）` : `${name}风格`)),
-      success: (result) => {
-        const chosen = styles[result.tapIndex]
-        if (!chosen) return
-        mealService.setStylePreference(chosen)
-        this.setData({ currentStyle: chosen })
-        wx.showToast({ title: `新记录将用${chosen}风格`, icon: 'none' })
-      }
     })
   },
 
@@ -466,89 +359,43 @@ Page({
 
   showRecordActions(event) {
     const { slot } = event.currentTarget.dataset
-    const canStylize = processingService.canStylize()
-    const styleActionLabel = canStylize
-      ? (slot.record.stylizationTask.status === 'skipped' ? '生成 AI 风格图' : '换个风格重绘')
-      : '开启 AI 画风（去设置）'
     wx.showActionSheet({
-      itemList: ['查看详情与写小记', '贴心情 / 场景印章', styleActionLabel, '替换照片'],
+      itemList: ['查看详情与写小记', '贴心情 / 场景印章', '替换照片'],
       success: (result) => {
         if (result.tapIndex === 0) this.openRecord(slot.record.id)
         if (result.tapIndex === 1) this.openQuickStamp({ currentTarget: { dataset: { slot } } })
-        if (result.tapIndex === 2) {
-          if (slot.record.isSample) {
-            wx.showToast({ title: '换成自己的照片后即可生成画风', icon: 'none' })
-            return
-          }
-          if (!canStylize) return this.guideConfigureApiKey()
-          this.promptRetryWithStyle(slot.record)
-        }
-        if (result.tapIndex === 3) this.promptChooseSource(slot)
-      }
-    })
-  },
-
-  promptRetryWithStyle(record) {
-    if (!record) return
-    if (!processingService.canStylize()) {
-      this.guideConfigureApiKey()
-      return
-    }
-    const styles = mealService.STYLE_OPTIONS
-    wx.showActionSheet({
-      itemList: styles.map((name) => (
-        name === record.style && record.stylizationTask.status === 'completed'
-          ? `${name}风格（重绘当前）`
-          : `生成${name}风格`
-      )),
-      success: (result) => {
-        const chosen = styles[result.tapIndex]
-        if (!chosen) return
-        if (!processingService.retryStylization(record.id, chosen)) return
-        this.refresh()
-        wx.showToast({ title: `正在生成${chosen}风格`, icon: 'none' })
+        if (result.tapIndex === 2) this.promptChooseSource(slot)
       }
     })
   },
 
   async saveImage(slot, tempFilePath, suggestedTitle = '', dateKey = this.data.todayKey) {
-    const existing = slot.record
-    const preservedNote = existing && !existing.isSample ? existing.note : ''
-    const create = async () => {
-      wx.showLoading({ title: '正在收藏食光', mask: true })
-      let savedImage = null
+    const save = async () => {
+      if (this.savingPhoto) return
+      this.savingPhoto = true
+      wx.showLoading({ title: '照片审核中', mask: true })
       try {
-        savedImage = await imageStorage.saveSelectedImage(tempFilePath)
-        const result = processingService.createRecord({
-          dateKey,
-          slotKey: slot.key,
-          style: this.data.currentStyle,
-          title: suggestedTitle || undefined,
-          ...savedImage
+        await diaryService.savePhoto({
+          dateKey, slotKey: slot.key, tempFilePath,
+          expectedId: slot.record?.id, title: suggestedTitle || undefined
         })
-        await imageStorage.removeRecordFiles(result.replacedRecord)
         this.refresh()
-        const toastTitle = processingService.canStylize()
-          ? `已保存，正在生成${result.record.style}风`
-          : '原始照片已收藏'
-        wx.showToast({ title: toastTitle, icon: 'none' })
-      } catch (error) {
-        if (savedImage) await imageStorage.removeSavedFile(savedImage.imagePath, savedImage.imageManaged)
-        wx.showToast({ title: '照片保存失败，请重试', icon: 'none' })
-      } finally {
         wx.hideLoading()
+        wx.showToast({ title: slot.record ? '照片已替换' : '照片已收藏', icon: 'none' })
+      } catch (error) {
+        wx.hideLoading()
+        diaryService.showSaveError(error, 'photo')
+      } finally {
+        this.savingPhoto = false
       }
     }
-    if (!existing) return create()
-    const willStylize = processingService.canStylize()
+    if (!slot.record) return save()
     wx.showModal({
       title: `替换${slot.label}`,
-      content: preservedNote
-        ? (willStylize ? '替换后将用新照片重新生成风格图，你已写的小记与印章会保留。' : '替换后将更新这餐的照片，你已写的小记与印章会保留。')
-        : (willStylize ? '替换后将删除原照片与风格图，并用新照片重新生成。' : '替换后将删除原照片并保存新照片。'),
+      content: '新照片通过审核后将替换当前照片，小记与印章会保留。',
       confirmText: '确认替换',
       confirmColor: '#E85D56',
-      success: (result) => result.confirm && create()
+      success: (result) => result.confirm && save()
     })
   },
 
